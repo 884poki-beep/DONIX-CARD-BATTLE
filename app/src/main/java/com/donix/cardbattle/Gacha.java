@@ -215,15 +215,44 @@ final class Gacha {
     private void pickImage(int req,String n,boolean fromMachine){if(req==31&&!data.optString("machine").isEmpty()){a.toast("筐体画像は固定されています");return;}coverFromMachine=fromMachine;pendingCover=n;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,req);}
     void receive(int req,Uri uri){
         try{Bitmap b=a.decode(uri);if(b==null)throw new IOException();int max=req==30?800:req==33?1200:1800;float s=Math.min(1f,max/(float)Math.max(b.getWidth(),b.getHeight()));if(s<1)b=Bitmap.createScaledBitmap(b,Math.max(1,(int)(b.getWidth()*s)),Math.max(1,(int)(b.getHeight()*s)),true);
-            ByteArrayOutputStream out=new ByteArrayOutputStream();if(!b.compress(req==33?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,req==33?92:100,out))throw new IOException();if(out.size()>5*1024*1024)throw new IOException();
+            ByteArrayOutputStream out=new ByteArrayOutputStream();if(!b.compress((req==33||req==34||req==35)?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,(req==33||req==34||req==35)?92:100,out))throw new IOException();if(out.size()>5*1024*1024)throw new IOException();
             String encoded=Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP);
-            if(req==30&&pendingCover!=null){String n=pendingCover;boolean fromMachine=coverFromMachine;String previous=album(n).optString("cover");set(album(n),"cover",encoded);cache.clear();if(!save()){set(album(n),"cover",previous);return;}if(fromMachine)machine(n);else details(n,true);}
+            if(req==34||req==35){String key=req==34?"appBackground":"gachaBackground";String old=data.optString(key);set(data,key,encoded);cache.clear();if(!save()){if(old.isEmpty())data.remove(key);else set(data,key,old);return;}a.toast("背景画像を保存しました");backgroundSettings();}
+            else if(req==30&&pendingCover!=null){String n=pendingCover;boolean fromMachine=coverFromMachine;String previous=album(n).optString("cover");set(album(n),"cover",encoded);cache.clear();if(!save()){set(album(n),"cover",previous);return;}if(fromMachine)machine(n);else details(n,true);}
             else if(req==33&&pendingCover!=null){set(album(pendingCover),"albumCover",encoded);cache.clear();save();details(pendingCover,true);}else if(req==31&&data.optString("machine").isEmpty()){set(data,"machine",encoded);cache.clear();if(!save()){data.remove("machine");return;}a.toast("筐体画像を固定しました");if(coverFromMachine&&pendingCover!=null)machine(pendingCover);else list(true);}
         }catch(Exception e){a.toast("画像を保存できませんでした");}
     }
+    void backgroundSettings(){
+        leaveBook();a.screen("背景画像設定");a.label(a.body,"アプリ全体とガチャ専用の背景を個別に登録できます。",15,a.WHITE);
+        backgroundPreview("アプリ背景","appBackground",34);backgroundPreview("ガチャ背景","gachaBackground",35);
+        a.button(a.body,"戻る",a::home);
+    }
+    void backgroundPreview(String title,String key,int req){
+        a.label(a.body,title,17,a.GOLD);
+        Bitmap b=backgroundBitmap(key);if(b!=null){ImageView preview=new ImageView(a);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);preview.setImageBitmap(b);a.body.addView(preview,new LinearLayout.LayoutParams(-1,a.dp(200)));}
+        a.button(a.body,title+"を登録・変更",()->pickImage(req,null));
+        if(!data.optString(key).isEmpty())a.button(a.body,title+"を標準に戻す",()->{String old=data.optString(key);data.remove(key);cache.clear();if(!save())set(data,key,old);backgroundSettings();});
+    }
+    Bitmap backgroundBitmap(String key){
+        Bitmap b=bitmap(data.optString(key));if(b!=null)return b;
+        String asset=key.equals("gachaBackground")?"gacha_background.png":"app_background.png";
+        try(InputStream in=a.getAssets().open(asset)){return BitmapFactory.decodeStream(in);}catch(Exception e){return null;}
+    }
+    void applyBackground(View target,boolean vending){
+        Bitmap b=backgroundBitmap(vending?"gachaBackground":"appBackground");
+        if(b==null&&vending)b=backgroundBitmap("appBackground");if(b==null)return;
+        final Bitmap image=b;final int shade=vending?0x33000000:0x99000000;
+        target.setBackground(new android.graphics.drawable.Drawable(){
+            final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+            @Override public void draw(Canvas c){Rect r=getBounds();if(r.isEmpty())return;float k=Math.max(r.width()/(float)image.getWidth(),r.height()/(float)image.getHeight());float w=image.getWidth()*k,h=image.getHeight()*k;int sc=c.save();c.clipRect(r);p.setColor(Color.WHITE);c.drawBitmap(image,null,new RectF(r.exactCenterX()-w/2,r.exactCenterY()-h/2,r.exactCenterX()+w/2,r.exactCenterY()+h/2),p);p.setColor(shade);c.drawRect(r,p);c.restoreToCount(sc);}
+            @Override public void setAlpha(int alpha){p.setAlpha(alpha);invalidateSelf();}
+            @Override public void setColorFilter(ColorFilter filter){p.setColorFilter(filter);invalidateSelf();}
+            @Override public int getOpacity(){return PixelFormat.OPAQUE;}
+        });
+    }
     private Bitmap bitmap(String s){if(s==null||s.isEmpty())return null;Bitmap b=cache.get(s);if(b!=null)return b;try{byte[] raw=Base64.decode(s,Base64.DEFAULT);if(raw.length>5*1024*1024)return null;BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(raw,0,raw.length,o);if(o.outWidth<1||o.outHeight<1||o.outWidth>2500||o.outHeight>2500)return null;o.inJustDecodeBounds=false;b=BitmapFactory.decodeByteArray(raw,0,raw.length,o);if(b!=null){if(cache.size()>=6)cache.clear();cache.put(s,b);}return b;}catch(Exception e){return null;}}
     void machine(String n){
-        readingBook=false;current=n;lastMachine=n;drawing=false;a.screen("CARD GACHA  /  "+n);a.label(a.body,"所持 "+points()+" P  •  "+album(n).optInt("price",200)+" P / 1回",16,a.GOLD);
+        readingBook=false;current=n;lastMachine=n;drawing=false;a.screen("CARD GACHA  /  "+n);applyBackground(a.root,true);a.label(a.body,"所持 "+points()+" P  •  "+album(n).optInt("price",200)+" P / 1回",16,a.GOLD);
         ArrayList<String> choices=names();int selected=choices.indexOf(n);
         MachineCarousel carousel=new MachineCarousel(choices,selected);a.body.addView(carousel,new LinearLayout.LayoutParams(-1,a.dp(520)));
         MachineView m=carousel.center;
@@ -241,7 +270,7 @@ final class Gacha {
         Card c=p.get(a.random.nextInt(p.size()));int before=points(),old=count(c);
         set(data,"points",before-price);set(owned(),c.id,Math.min(999999,old+1));
         if(!save()){set(data,"points",before);set(owned(),c.id,old);return;}
-        drawing=true;for(int i=0;i<a.body.getChildCount();i++){View v=a.body.getChildAt(i);if(v instanceof Button)v.setEnabled(false);}m.dispense(c,()->{drawing=false;if(!m.isAttachedToWindow())return;a.screen(old==0?"NEW CARD GET！":"カード GET！");ImageView im=a.photo(c,240,336);LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,a.dp(336));imageParams.gravity=Gravity.CENTER;im.setLayoutParams(imageParams);im.setAlpha(1f);im.setVisibility(View.VISIBLE);a.body.addView(im);im.setOnClickListener(v->a.zoom(c));if(a.cardBitmap(c,240,336)==null){a.label(a.body,"画像を読み込めません。カード画像を再登録してください。",14,a.MUTED);a.button(a.body,"カード画像を再登録",()->a.repairImage(c));}a.label(a.body,c.name+"  "+c.rarity,22,a.GOLD);a.label(a.body,"所持 "+count(c)+" 枚  /  残り "+points()+" P",16,a.TEAL);a.button(a.body,"もう一回",()->machine(n));a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);});
+        drawing=true;for(int i=0;i<a.body.getChildCount();i++){View v=a.body.getChildAt(i);if(v instanceof Button)v.setEnabled(false);}m.dispense(c,()->{drawing=false;if(!m.isAttachedToWindow())return;a.screen(old==0?"NEW CARD GET！":"カード GET！");applyBackground(a.root,true);ImageView im=a.photo(c,240,336);LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,a.dp(336));imageParams.gravity=Gravity.CENTER;im.setLayoutParams(imageParams);im.setAlpha(1f);im.setVisibility(View.VISIBLE);a.body.addView(im);im.setOnClickListener(v->a.zoom(c));if(a.cardBitmap(c,240,336)==null){a.label(a.body,"画像を読み込めません。カード画像を再登録してください。",14,a.MUTED);a.button(a.body,"カード画像を再登録",()->a.repairImage(c));}a.label(a.body,c.name+"  "+c.rarity,22,a.GOLD);a.label(a.body,"所持 "+count(c)+" 枚  /  残り "+points()+" P",16,a.TEAL);a.button(a.body,"もう一回",()->machine(n));a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);});
     }
     void ownedScreen(){leaveBook();a.screen("所持カード");for(Card c:a.cards)if(count(c)>0){LinearLayout r=new LinearLayout(a);ImageView image=a.photo(c,68,96);r.addView(image);image.setOnClickListener(v->a.zoom(c));LinearLayout col=a.vertical();r.addView(col,new LinearLayout.LayoutParams(0,-2,1));a.label(col,c.name+" ×"+count(c),18,a.WHITE);a.label(col,c.series+" / HP "+c.hp,14,a.TEAL);Button edit=new Button(a);edit.setText("編集");r.addView(edit,new LinearLayout.LayoutParams(-2,a.dp(48)));edit.setOnClickListener(v->a.ownedEdit(c));a.body.addView(r);r.setOnClickListener(v->a.ownedEdit(c));}a.button(a.body,"戻る",a::home);}
     void merge(byte[] bytes,boolean empty)throws Exception{
@@ -251,6 +280,7 @@ final class Gacha {
         for(Card c:a.cards){int n=Math.min(999999,Math.max(0,io.optInt(c.id)));if(n>count(c))set(owned(),c.id,n);}
         if(empty)set(data,"points",Math.min(999999999,Math.max(0,incoming.optInt("points",10000))));
         if(data.optString("machine").isEmpty()&&!incoming.optString("machine").isEmpty())set(data,"machine",incoming.optString("machine"));
+        for(String key:new String[]{"appBackground","gachaBackground"})if(data.optString(key).isEmpty()&&!incoming.optString(key).isEmpty())set(data,key,incoming.optString(key));
         cache.clear();save();
     }
     final class MachineCarousel extends FrameLayout{
