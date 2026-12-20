@@ -154,7 +154,7 @@ final class Gacha {
             c.restore();
         }
         void animateHandle(){android.animation.ValueAnimator anim=android.animation.ValueAnimator.ofFloat(0,360);anim.setDuration(550);anim.addUpdateListener(v->{angle=(Float)v.getAnimatedValue();invalidate();});anim.start();}
-        @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==MotionEvent.ACTION_UP){float x=(e.getX()-left)/scale,y=(e.getY()-top)/scale;if(x>=120&&x<=435&&y>=1430&&y<=1735){performClick();draw(name,this);return true;}}return true;}
+        @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==MotionEvent.ACTION_UP){float x=(e.getX()-left)/scale,y=(e.getY()-top)/scale;if(x>=120&&x<=435&&y>=1430&&y<=1735){performClick();Gacha.this.draw(name,this);return true;}}return true;}
         @Override public boolean performClick(){super.performClick();return true;}
     }
 }
