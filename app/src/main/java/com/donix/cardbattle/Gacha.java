@@ -247,7 +247,6 @@ final class Gacha {
                 dst=new RectF(cx-width/2,cy-height/2,cx+width/2,cy+height/2);
                 int shade=(int)(150*q);rect(c,0,0,680,2048,shade<<24);
             }
-            round(c,dst.left-4,dst.top-4,dst.right+4,dst.bottom+4,8,0xffd9b671);
             if(dispensedBitmap!=null)fit(c,dispensedBitmap,dst);
             else{round(c,dst.left,dst.top,dst.right,dst.bottom,6,0xff213442);txt(c,"CARD",dst.centerX(),dst.centerY(),Math.max(16,(int)(dst.width()/7)),0xffffffff);}
             c.restore();
