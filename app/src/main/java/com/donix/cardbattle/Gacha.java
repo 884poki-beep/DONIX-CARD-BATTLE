@@ -191,7 +191,7 @@ final class Gacha {
         Card c=p.get(a.random.nextInt(p.size()));int before=points(),old=count(c);
         set(data,"points",before-price);set(owned(),c.id,Math.min(999999,old+1));
         if(!save()){set(data,"points",before);set(owned(),c.id,old);return;}
-        drawing=true;m.animateHandle();m.postDelayed(()->{drawing=false;if(!m.isAttachedToWindow())return;a.screen(old==0?"NEW CARD GET！":"カード GET！");ImageView im=a.photo(c,240,336);LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,a.dp(336));imageParams.gravity=Gravity.CENTER;im.setLayoutParams(imageParams);im.setAlpha(1f);im.setVisibility(View.VISIBLE);a.body.addView(im);im.setOnClickListener(v->a.zoom(c));if(a.cardBitmap(c,240,336)==null){a.label(a.body,"画像を読み込めません。カード画像を再登録してください。",14,a.MUTED);a.button(a.body,"カード画像を再登録",()->a.repairImage(c));}a.label(a.body,c.name+"  "+c.rarity,22,a.GOLD);a.label(a.body,"所持 "+count(c)+" 枚  /  残り "+points()+" P",16,a.TEAL);a.button(a.body,"もう一回",()->machine(n));a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);},600);
+        drawing=true;for(int i=0;i<a.body.getChildCount();i++){View v=a.body.getChildAt(i);if(v instanceof Button)v.setEnabled(false);}m.dispense(c,()->{drawing=false;if(!m.isAttachedToWindow())return;a.screen(old==0?"NEW CARD GET！":"カード GET！");ImageView im=a.photo(c,240,336);LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,a.dp(336));imageParams.gravity=Gravity.CENTER;im.setLayoutParams(imageParams);im.setAlpha(1f);im.setVisibility(View.VISIBLE);a.body.addView(im);im.setOnClickListener(v->a.zoom(c));if(a.cardBitmap(c,240,336)==null){a.label(a.body,"画像を読み込めません。カード画像を再登録してください。",14,a.MUTED);a.button(a.body,"カード画像を再登録",()->a.repairImage(c));}a.label(a.body,c.name+"  "+c.rarity,22,a.GOLD);a.label(a.body,"所持 "+count(c)+" 枚  /  残り "+points()+" P",16,a.TEAL);a.button(a.body,"もう一回",()->machine(n));a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);});
     }
     void ownedScreen(){a.screen("所持カード");for(Card c:a.cards)if(count(c)>0){LinearLayout r=new LinearLayout(a);r.addView(a.photo(c,68,96));LinearLayout col=a.vertical();r.addView(col);a.label(col,c.name+" ×"+count(c),18,a.WHITE);a.label(col,c.series+" / HP "+c.hp,14,a.TEAL);a.body.addView(r);r.setOnClickListener(v->a.zoom(c));}a.button(a.body,"戻る",a::home);}
     void merge(byte[] bytes,boolean empty)throws Exception{
@@ -204,7 +204,7 @@ final class Gacha {
         cache.clear();save();
     }
     final class MachineView extends View{
-        final String name;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);float angle;float left,top,scale;
+        final String name;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);float angle;float left,top,scale;float dispenseProgress=-1;Card dispensed;Bitmap dispensedBitmap;android.animation.ValueAnimator dispenser;
         MachineView(String name){super(a);this.name=name;setContentDescription("ガチャ筐体。ハンドルをタップしてカードを入手");setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
         void color(int c){p.setColor(c);p.setStyle(Paint.Style.FILL);}
         void rect(Canvas c,float l,float t,float r,float b,int color){color(color);c.drawRect(l,t,r,b,p);}
@@ -219,11 +219,53 @@ final class Gacha {
             round(c,204,205,374,276,6,0xff174e96);txt(c,album(name).optInt("price",200)+" P",289,257,42,0xffffffff);
             round(c,111,457,575,1178,8,0xfff3f1e7);Bitmap cover=bitmap(album(name).optString("cover"));
             if(cover!=null)fit(c,cover,new RectF(115,462,571,1173));else{round(c,125,475,561,1160,12,0xff183746);txt(c,"DONIX",343,650,66,0xffd9b671);txt(c,"CARD BATTLE",343,728,42,0xffffffff);String shown=name.length()>12?name.substring(0,12):name;txt(c,shown,343,890,35,0xff61d4c2);txt(c,pool(name).size()+" CARDS",343,990,36,0xffffffff);}
-            if(custom==null||drawing){c.save();c.rotate(angle,282,1586);color(0xff11253c);c.drawCircle(282,1586,127,p);for(int i=0;i<4;i++){double rad=i*Math.PI/2;color(0xff345674);c.drawCircle(282+(float)Math.cos(rad)*73,1586+(float)Math.sin(rad)*73,39,p);}c.restore();}
+            if(custom==null||(drawing&&dispenseProgress<0.29f)){c.save();c.rotate(angle,282,1586);color(0xff11253c);c.drawCircle(282,1586,127,p);for(int i=0;i<4;i++){double rad=i*Math.PI/2;color(0xff345674);c.drawCircle(282+(float)Math.cos(rad)*73,1586+(float)Math.sin(rad)*73,39,p);}c.restore();}
+            if(dispensed!=null&&dispenseProgress>=0.29f)drawDispensed(c);
             c.restore();
         }
-        void animateHandle(){android.animation.ValueAnimator anim=android.animation.ValueAnimator.ofFloat(0,360);anim.setDuration(550);anim.addUpdateListener(v->{angle=(Float)v.getAnimatedValue();invalidate();});anim.start();}
-        @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==MotionEvent.ACTION_UP){float x=(e.getX()-left)/scale,y=(e.getY()-top)/scale;if(x>=120&&x<=435&&y>=1430&&y<=1735){performClick();Gacha.this.draw(name,this);return true;}}return true;}
+        float smooth(float x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
+        void drawDispensed(Canvas c){
+            float t=dispenseProgress;
+            float ratio=dispensedBitmap==null?1.4f:dispensedBitmap.getHeight()/(float)dispensedBitmap.getWidth();
+            ratio=Math.max(0.3f,Math.min(4f,ratio));
+            float w=Math.min(218f,510f/ratio),h=w*ratio;
+            float slotX=290,slotY=1350;
+            RectF dst;
+            c.save();
+            if(t<0.62f){
+                float q=smooth((t-0.29f)/0.33f);
+                float y=slotY-h+(h+16)*q;
+                dst=new RectF(slotX-w/2,y,slotX+w/2,y+h);
+                c.clipRect(175,slotY,410,2048);
+            }else{
+                float q=smooth((t-0.62f)/0.28f);
+                float targetW=Math.min(550f,960f/ratio);
+                float width=w+(targetW-w)*q;
+                float height=width*ratio;
+                float cx=slotX+(340-slotX)*q;
+                float cy=slotY+16+h/2+(1024-(slotY+16+h/2))*q;
+                dst=new RectF(cx-width/2,cy-height/2,cx+width/2,cy+height/2);
+                int shade=(int)(150*q);rect(c,0,0,680,2048,shade<<24);
+            }
+            round(c,dst.left-4,dst.top-4,dst.right+4,dst.bottom+4,8,0xffd9b671);
+            if(dispensedBitmap!=null)fit(c,dispensedBitmap,dst);
+            else{round(c,dst.left,dst.top,dst.right,dst.bottom,6,0xff213442);txt(c,"CARD",dst.centerX(),dst.centerY(),Math.max(16,(int)(dst.width()/7)),0xffffffff);}
+            c.restore();
+        }
+        void dispense(Card card,Runnable complete){
+            dispensed=card;dispensedBitmap=a.cardBitmap(card,a.dp(310),a.dp(440));dispenseProgress=0;
+            dispenser=android.animation.ValueAnimator.ofFloat(0f,1f);dispenser.setDuration(2000);
+            dispenser.setInterpolator(new android.view.animation.LinearInterpolator());
+            dispenser.addUpdateListener(v->{dispenseProgress=(Float)v.getAnimatedValue();angle=360*Math.min(1,dispenseProgress/0.29f);invalidate();});
+            dispenser.addListener(new android.animation.AnimatorListenerAdapter(){boolean cancelled;
+                @Override public void onAnimationCancel(android.animation.Animator anim){cancelled=true;}
+                @Override public void onAnimationEnd(android.animation.Animator anim){if(!cancelled&&isAttachedToWindow())complete.run();}
+            });
+            dispenser.start();
+        }
+        @Override protected void onDetachedFromWindow(){if(dispenser!=null&&dispenser.isRunning())dispenser.cancel();super.onDetachedFromWindow();}
+
+        @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==MotionEvent.ACTION_UP){if(drawing)return true;float x=(e.getX()-left)/scale,y=(e.getY()-top)/scale;if(x>=120&&x<=435&&y>=1430&&y<=1735){performClick();Gacha.this.draw(name,this);return true;}}return true;}
         @Override public boolean performClick(){super.performClick();return true;}
     }
 }
