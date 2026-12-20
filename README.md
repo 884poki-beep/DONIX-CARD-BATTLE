@@ -22,9 +22,9 @@ Android用カードコレクション＆CPUバトル 初期版 v0.1.0
 
 ## APKの作成（GitHub Actions）
 1. Actions → Android APK → Run workflow を実行（mainへのpushでも開始）。
-2. 成功した実行の Artifacts → DONIX-CARD-BATTLE-debug をダウンロード。解凍後 app-debug.apk をAndroid端末にインストール。
+2. 成功した実行の Artifacts → DONIX-CARD-BATTLE-signed をダウンロード。解凍後 DONIX-CARD-BATTLE.apk をAndroid端末にインストール。
 
-このAPKはテスト用です。GitHubの一時的なデバッグ鍵は実行ごとに変わる場合があり、上書き更新には固定の署名鍵によるリリースビルドが必要です。アンインストール前に必ずバックアップしてください。
+GitHub Actions の Secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) を用いて固定の署名鍵で署名し、署名を検証します。鍵とパスワードは公開しないでください。同じ鍵と applicationId を維持し、versionCode を下げなければ上書き更新できます。旧デバッグ版とは署名が異なるため、移行前に必ずバックアップしてください。
 
 ## ローカルビルド
 JDK 17、Gradle 8.9、Android SDK 35を用意し、ルートで `gradle :app:assembleDebug` を実行。Android Studioでもプロジェクトを開けます（Gradle wrapper未同梱）。対応 Android 6.0以降（minSdk 23）。
