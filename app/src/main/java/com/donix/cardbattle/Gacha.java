@@ -14,7 +14,7 @@ import java.util.*;
 import com.donix.cardbattle.CardRules.Card;
 
 final class Gacha {
-    private final MainActivity a;
+    private final MainActivity a; private GachaSound sound;
     private final AtomicFile file;
     private JSONObject data = new JSONObject();
     private String pendingCover, current, lastMachine; private boolean coverFromMachine;
@@ -251,7 +251,12 @@ final class Gacha {
         });
     }
     private Bitmap bitmap(String s){if(s==null||s.isEmpty())return null;Bitmap b=cache.get(s);if(b!=null)return b;try{byte[] raw=Base64.decode(s,Base64.DEFAULT);if(raw.length>5*1024*1024)return null;BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(raw,0,raw.length,o);if(o.outWidth<1||o.outHeight<1||o.outWidth>2500||o.outHeight>2500)return null;o.inJustDecodeBounds=false;b=BitmapFactory.decodeByteArray(raw,0,raw.length,o);if(b!=null){if(cache.size()>=6)cache.clear();cache.put(s,b);}return b;}catch(Exception e){return null;}}
+    void prepareSound(){if(sound==null)sound=new GachaSound(a);}
+    void releaseSound(){if(sound!=null){sound.release();sound=null;}}
+    void playSound(int type){if(sound!=null)sound.play(type,Math.max(0,Math.min(100,data.optInt("seVolume",80))));}
+    void soundSettings(){leaveBook();a.screen("ガチャ効果音設定");a.label(a.body,"コイン・ハンドル・カード排出・レア入手音",15,a.WHITE);TextView level=a.text("効果音音量 "+data.optInt("seVolume",80)+" %",16,a.GOLD);a.body.addView(level);SeekBar volume=new SeekBar(a);volume.setMax(100);volume.setProgress(Math.max(0,Math.min(100,data.optInt("seVolume",80))));a.body.addView(volume);volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int n,boolean user){level.setText("効果音音量 "+n+" %");}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){int old=data.optInt("seVolume",80);set(data,"seVolume",bar.getProgress());if(!save()){set(data,"seVolume",old);bar.setProgress(old);}}});prepareSound();a.button(a.body,"試聴",()->playSound(GachaSound.HANDLE));a.button(a.body,"戻る",a::home);}
     void machine(String n){
+        prepareSound();
         readingBook=false;current=n;lastMachine=n;drawing=false;a.screen("CARD GACHA  /  "+n);applyBackground(a.root,true);a.label(a.body,"所持 "+points()+" P  •  "+album(n).optInt("price",200)+" P / 1回",16,a.GOLD);
         ArrayList<String> choices=names();int selected=choices.indexOf(n);
         MachineCarousel carousel=new MachineCarousel(choices,selected);a.body.addView(carousel,new LinearLayout.LayoutParams(-1,a.dp(520)));
@@ -270,7 +275,7 @@ final class Gacha {
         Card c=p.get(a.random.nextInt(p.size()));int before=points(),old=count(c);
         set(data,"points",before-price);set(owned(),c.id,Math.min(999999,old+1));
         if(!save()){set(data,"points",before);set(owned(),c.id,old);return;}
-        drawing=true;for(int i=0;i<a.body.getChildCount();i++){View v=a.body.getChildAt(i);if(v instanceof Button)v.setEnabled(false);}m.dispense(c,()->{drawing=false;if(!m.isAttachedToWindow())return;a.screen(old==0?"NEW CARD GET！":"カード GET！");applyBackground(a.root,true);ImageView im=a.photo(c,240,336);LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,a.dp(336));imageParams.gravity=Gravity.CENTER;im.setLayoutParams(imageParams);im.setAlpha(1f);im.setVisibility(View.VISIBLE);a.body.addView(im);im.setOnClickListener(v->a.zoom(c));if(a.cardBitmap(c,240,336)==null){a.label(a.body,"画像を読み込めません。カード画像を再登録してください。",14,a.MUTED);a.button(a.body,"カード画像を再登録",()->a.repairImage(c));}a.label(a.body,c.name+"  "+c.rarity,22,a.GOLD);a.label(a.body,"所持 "+count(c)+" 枚  /  残り "+points()+" P",16,a.TEAL);a.button(a.body,"もう一回",()->machine(n));a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);});
+        drawing=true;playSound(GachaSound.COIN);for(int i=0;i<a.body.getChildCount();i++){View v=a.body.getChildAt(i);if(v instanceof Button)v.setEnabled(false);}m.dispense(c,()->{drawing=false;if(!m.isAttachedToWindow())return;a.screen(old==0?"NEW CARD GET！":"カード GET！");applyBackground(a.root,true);ImageView im=a.photo(c,240,336);LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,a.dp(336));imageParams.gravity=Gravity.CENTER;im.setLayoutParams(imageParams);im.setAlpha(1f);im.setVisibility(View.VISIBLE);a.body.addView(im);im.setOnClickListener(v->a.zoom(c));if(a.cardBitmap(c,240,336)==null){a.label(a.body,"画像を読み込めません。カード画像を再登録してください。",14,a.MUTED);a.button(a.body,"カード画像を再登録",()->a.repairImage(c));}a.label(a.body,c.name+"  "+c.rarity,22,a.GOLD);a.label(a.body,"所持 "+count(c)+" 枚  /  残り "+points()+" P",16,a.TEAL);a.button(a.body,"もう一回",()->machine(n));a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);});
     }
     void ownedScreen(){leaveBook();a.screen("所持カード");for(Card c:a.cards)if(count(c)>0){LinearLayout r=new LinearLayout(a);ImageView image=a.photo(c,68,96);r.addView(image);image.setOnClickListener(v->a.zoom(c));LinearLayout col=a.vertical();r.addView(col,new LinearLayout.LayoutParams(0,-2,1));a.label(col,c.name+" ×"+count(c),18,a.WHITE);a.label(col,c.series+" / HP "+c.hp,14,a.TEAL);Button edit=new Button(a);edit.setText("編集");r.addView(edit,new LinearLayout.LayoutParams(-2,a.dp(48)));edit.setOnClickListener(v->a.ownedEdit(c));a.body.addView(r);r.setOnClickListener(v->a.ownedEdit(c));}a.button(a.body,"戻る",a::home);}
     void merge(byte[] bytes,boolean empty)throws Exception{
@@ -278,7 +283,7 @@ final class Gacha {
         if(ia==null||io==null)throw new IOException("不正なガチャデータ");
         Iterator<String> keys=ia.keys();while(keys.hasNext()){String n=keys.next();JSONObject v=ia.optJSONObject(n);if(v!=null){if(!albums().has(n))set(albums(),n,v);else if(album(n).optString("albumCover").isEmpty()&&!v.optString("albumCover").isEmpty())set(album(n),"albumCover",v.optString("albumCover"));}}
         for(Card c:a.cards){int n=Math.min(999999,Math.max(0,io.optInt(c.id)));if(n>count(c))set(owned(),c.id,n);}
-        if(empty)set(data,"points",Math.min(999999999,Math.max(0,incoming.optInt("points",10000))));
+        if(empty){set(data,"points",Math.min(999999999,Math.max(0,incoming.optInt("points",10000))));set(data,"seVolume",Math.max(0,Math.min(100,incoming.optInt("seVolume",80))));}
         if(data.optString("machine").isEmpty()&&!incoming.optString("machine").isEmpty())set(data,"machine",incoming.optString("machine"));
         for(String key:new String[]{"appBackground","gachaBackground"})if(data.optString(key).isEmpty()&&!incoming.optString(key).isEmpty())set(data,key,incoming.optString(key));
         cache.clear();save();
@@ -384,7 +389,11 @@ final class Gacha {
             dispensed=card;dispensedBitmap=a.cardBitmap(card,a.dp(310),a.dp(440));dispenseProgress=0;
             dispenser=android.animation.ValueAnimator.ofFloat(0f,1f);dispenser.setDuration(2000);
             dispenser.setInterpolator(new android.view.animation.LinearInterpolator());
-            dispenser.addUpdateListener(v->{dispenseProgress=(Float)v.getAnimatedValue();angle=360*Math.min(1,dispenseProgress/0.29f);invalidate();});
+            dispenser.addUpdateListener(v->{float old=dispenseProgress;dispenseProgress=(Float)v.getAnimatedValue();
+                if(old<.05f&&dispenseProgress>=.05f)playSound(GachaSound.HANDLE);
+                if(old<.29f&&dispenseProgress>=.29f)playSound(GachaSound.CARD);
+                if(old<.83f&&dispenseProgress>=.83f&&card.rarity!=null&&card.rarity.toUpperCase(Locale.ROOT).matches("SR|SSR|UR|LR|PR"))playSound(GachaSound.RARE);
+                angle=360*Math.min(1,dispenseProgress/0.29f);invalidate();});
             dispenser.addListener(new android.animation.AnimatorListenerAdapter(){boolean cancelled;
                 @Override public void onAnimationCancel(android.animation.Animator anim){cancelled=true;}
                 @Override public void onAnimationEnd(android.animation.Animator anim){if(!cancelled&&isAttachedToWindow())complete.run();}
