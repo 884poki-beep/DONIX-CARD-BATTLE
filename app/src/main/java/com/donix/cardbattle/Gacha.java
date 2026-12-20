@@ -274,21 +274,27 @@ final class Gacha {
     void soundSettings(){leaveBook();a.screen("ガチャ効果音設定");a.label(a.body,"コイン・ハンドル・カード排出・レア入手音",15,a.WHITE);TextView level=a.text("効果音音量 "+data.optInt("seVolume",80)+" %",16,a.GOLD);a.body.addView(level);SeekBar volume=new SeekBar(a);volume.setMax(100);volume.setProgress(Math.max(0,Math.min(100,data.optInt("seVolume",80))));a.body.addView(volume);volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int n,boolean user){level.setText("効果音音量 "+n+" %");}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){int old=data.optInt("seVolume",80);set(data,"seVolume",bar.getProgress());if(!save()){set(data,"seVolume",old);bar.setProgress(old);}}});prepareSound();a.button(a.body,"試聴",()->playSound(GachaSound.HANDLE));a.button(a.body,"戻る",a::home);}
     void machine(String n){
         prepareSound();
-        readingBook=false;current=n;lastMachine=n;drawing=false;a.screen("CARD GACHA  /  "+n);applyBackground(a.root,true);a.label(a.body,"所持 "+points()+" P  •  "+album(n).optInt("price",200)+" P / 1回",16,a.GOLD);
+        readingBook=false;current=n;lastMachine=n;drawing=false;a.screen("CARD GACHA  /  "+n);applyBackground(a.root,true);
+        TextView heading=(TextView)a.root.getChildAt(1);
+        TextView price=a.text("所持 "+points()+" P  •  "+album(n).optInt("price",200)+" P / 1回",16,a.GOLD);a.body.addView(price);
         ArrayList<String> choices=names();int selected=choices.indexOf(n);
+        if(selected<0){list(true);return;}
         MachineCarousel carousel=new MachineCarousel(choices,selected);a.body.addView(carousel,new LinearLayout.LayoutParams(-1,a.dp(520)));
-        MachineView m=carousel.center;
         LinearLayout navigation=new LinearLayout(a);navigation.setGravity(Gravity.CENTER_VERTICAL);
-        Button prev=new Button(a);prev.setText("◀");prev.setEnabled(selected>0);navigation.addView(prev,new LinearLayout.LayoutParams(a.dp(48),a.dp(46)));prev.setOnClickListener(v->carousel.go(-1));
-        TextView indicator=a.text((selected+1)+" / "+choices.size()+" 台  •  左右スライド",13,a.TEAL);indicator.setGravity(Gravity.CENTER);navigation.addView(indicator,new LinearLayout.LayoutParams(0,a.dp(46),1));
-        Button next=new Button(a);next.setText("▶");next.setEnabled(selected+1<choices.size());navigation.addView(next,new LinearLayout.LayoutParams(a.dp(48),a.dp(46)));next.setOnClickListener(v->carousel.go(1));a.body.addView(navigation);
-        a.button(a.body,"コイン投入・ハンドルを回す",()->draw(n,m));
-        a.button(a.body,"ガチャ表紙画像を変更",()->pickImage(30,n,true));if(data.optString("machine").isEmpty())a.button(a.body,"初回のみ：固定筐体画像を登録",()->pickImage(31,n,true));
-        a.button(a.body,"アルバムを見る",()->details(n,false));
+        Button prev=new Button(a);prev.setText("◀");navigation.addView(prev,new LinearLayout.LayoutParams(a.dp(48),a.dp(46)));prev.setOnClickListener(v->carousel.go(-1));
+        TextView indicator=a.text("",13,a.TEAL);indicator.setGravity(Gravity.CENTER);navigation.addView(indicator,new LinearLayout.LayoutParams(0,a.dp(46),1));
+        Button next=new Button(a);next.setText("▶");navigation.addView(next,new LinearLayout.LayoutParams(a.dp(48),a.dp(46)));next.setOnClickListener(v->carousel.go(1));a.body.addView(navigation);
+        carousel.selectionChanged=()->{String name=carousel.selectedName();current=name;lastMachine=name;
+            heading.setText("CARD GACHA  /  "+name);price.setText("所持 "+points()+" P  •  "+album(name).optInt("price",200)+" P / 1回");
+            indicator.setText((carousel.selected+1)+" / "+choices.size()+" 台  •  左右スライド");prev.setEnabled(carousel.selected>0);next.setEnabled(carousel.selected+1<choices.size());};
+        carousel.selectionChanged.run();
+        a.button(a.body,"コイン投入・ハンドルを回す",()->{if(!carousel.busy())draw(carousel.selectedName(),carousel.center);});
+        a.button(a.body,"ガチャ表紙画像を変更",()->{if(!carousel.busy())pickImage(30,carousel.selectedName(),true);});if(data.optString("machine").isEmpty())a.button(a.body,"初回のみ：固定筐体画像を登録",()->{if(!carousel.busy())pickImage(31,carousel.selectedName(),true);});
+        a.button(a.body,"アルバムを見る",()->{if(!carousel.busy())details(carousel.selectedName(),false);});
         a.button(a.body,"戻る",a::home);
     }
     void draw(String n,MachineView m){
-        if(drawing||!n.equals(current)||!m.isAttachedToWindow()||(m.getParent() instanceof MachineCarousel&&((MachineCarousel)m.getParent()).moving))return;ArrayList<Card> p=pool(n);int price=Math.max(0,album(n).optInt("price",200));if(p.isEmpty()){a.toast("収録カードがありません");return;}if(points()<price){a.toast("ポイント不足です。CPU対戦で勝利するか価格を変更してください");return;}
+        if(drawing||!n.equals(current)||!m.isAttachedToWindow()||(m.getParent() instanceof MachineCarousel&&((MachineCarousel)m.getParent()).busy()))return;ArrayList<Card> p=pool(n);int price=Math.max(0,album(n).optInt("price",200));if(p.isEmpty()){a.toast("収録カードがありません");return;}if(points()<price){a.toast("ポイント不足です。CPU対戦で勝利するか価格を変更してください");return;}
         Card c=p.get(a.random.nextInt(p.size()));int before=points(),old=count(c);
         set(data,"points",before-price);set(owned(),c.id,Math.min(999999,old+1));
         if(!save()){set(data,"points",before);set(owned(),c.id,old);return;}
@@ -306,29 +312,40 @@ final class Gacha {
         cache.clear();save();
     }
     final class MachineCarousel extends FrameLayout{
-        final ArrayList<String> choices;final int selected;final MachineView center;
-        final ArrayList<MachineView> views=new ArrayList<>();final ArrayList<Integer> offsets=new ArrayList<>();
+        final ArrayList<String> choices;int selected;MachineView center;Runnable selectionChanged;
+        final TreeMap<Integer,MachineView> views=new TreeMap<>();
         float startX,startY,drag;boolean horizontal,vertical,moving;android.animation.ValueAnimator slide;
         final int stride=a.dp(186);
         MachineCarousel(ArrayList<String> choices,int selected){
             super(a);this.choices=choices;this.selected=selected;setClipChildren(true);setClipToPadding(true);
-            MachineView found=null;
-            for(int d=-1;d<=1;d++){int i=selected+d;if(i<0||i>=choices.size())continue;
-                MachineView v=new MachineView(choices.get(i));v.carousel=this;v.offset=d;
-                FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(a.dp(188),-1,Gravity.CENTER);addView(v,lp);
-                views.add(v);offsets.add(d);if(d==0)found=v;
-            }
-            if(found==null)throw new IllegalStateException("No selected machine");center=found;center.bringToFront();position(0);
+            preload();position(0);
         }
-        void position(float shift){drag=shift;for(int i=0;i<views.size();i++){MachineView v=views.get(i);float x=offsets.get(i)*stride+shift;v.setTranslationX(x);v.setAlpha(1f-.18f*Math.min(1f,Math.abs(x)/stride));}}
-        void go(int step){if(drawing||moving||step==0||selected+step<0||selected+step>=choices.size())return;settle(step);}
+        String selectedName(){return choices.get(selected);}
+        boolean busy(){return drawing||moving||horizontal;}
+        int radius(){return Math.max(2,(getWidth()+2*stride-1)/(2*stride)+1);}
+        void preload(){
+            int lo=Math.max(0,selected-radius()),hi=Math.min(choices.size()-1,selected+radius());
+            for(int i=lo;i<=hi;i++){if(views.containsKey(i))continue;MachineView v=new MachineView(choices.get(i));v.carousel=this;v.offset=i-selected;
+                v.setTranslationX((i-selected)*stride+drag);
+                FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(a.dp(188),-1,Gravity.CENTER);addView(v,lp);views.put(i,v);}
+            Iterator<Map.Entry<Integer,MachineView>> it=views.entrySet().iterator();
+            while(it.hasNext()){Map.Entry<Integer,MachineView> e=it.next();if(e.getKey()<lo||e.getKey()>hi){removeView(e.getValue());it.remove();}}
+            center=views.get(selected);
+        }
+        @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);post(()->{if(isAttachedToWindow()&&!moving){preload();position(drag);}});}
+        void position(float shift){drag=shift;for(Map.Entry<Integer,MachineView> entry:views.entrySet()){MachineView v=entry.getValue();v.offset=entry.getKey()-selected;v.setTranslationX(v.offset*stride+shift);v.setAlpha(1f);}}
+        void go(int step){if(drawing||moving||horizontal||step==0||selected+step<0||selected+step>=choices.size())return;settle(step);}
         void settle(int step){
             if(moving)return;moving=true;float target=step==0?0:-step*stride;
             slide=android.animation.ValueAnimator.ofFloat(drag,target);slide.setDuration(step==0?170:230);
             slide.setInterpolator(new android.view.animation.DecelerateInterpolator());slide.addUpdateListener(v->position((Float)v.getAnimatedValue()));
             slide.addListener(new android.animation.AnimatorListenerAdapter(){boolean cancelled;
                 @Override public void onAnimationCancel(android.animation.Animator anim){cancelled=true;}
-                @Override public void onAnimationEnd(android.animation.Animator anim){moving=false;if(cancelled||!isAttachedToWindow())return;if(step!=0)machine(choices.get(selected+step));else position(0);}
+                @Override public void onAnimationEnd(android.animation.Animator anim){
+                    moving=false;horizontal=false;vertical=false;if(cancelled||!isAttachedToWindow())return;
+                    if(step!=0){selected+=step;drag=0;preload();position(0);if(selectionChanged!=null)selectionChanged.run();}
+                    else position(0);
+                }
             });slide.start();
         }
         @Override public boolean dispatchTouchEvent(MotionEvent e){
@@ -356,7 +373,8 @@ final class Gacha {
     }
     final class MachineView extends View{
         final String name;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);float angle;float left,top,scale;float dispenseProgress=-1;MachineCarousel carousel;int offset;Card dispensed;Bitmap dispensedBitmap;android.animation.ValueAnimator dispenser;
-        MachineView(String name){super(a);this.name=name;setContentDescription("ガチャ筐体。ハンドルをタップしてカードを入手");setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
+        final Bitmap machineArt,coverArt;
+        MachineView(String name){super(a);this.name=name;machineArt=bitmap(data.optString("machine"));coverArt=bitmap(album(name).optString("cover"));setContentDescription("ガチャ筐体。ハンドルをタップしてカードを入手");setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
         void color(int c){p.setColor(c);p.setStyle(Paint.Style.FILL);}
         void rect(Canvas c,float l,float t,float r,float b,int color){color(color);c.drawRect(l,t,r,b,p);}
         void round(Canvas c,float l,float t,float r,float b,float radius,int color){color(color);c.drawRoundRect(l,t,r,b,radius,radius,p);}
@@ -364,11 +382,11 @@ final class Gacha {
         void fit(Canvas c,Bitmap b,RectF dst){if(b==null)return;float s=Math.min(dst.width()/b.getWidth(),dst.height()/b.getHeight());float w=b.getWidth()*s,h=b.getHeight()*s;RectF r=new RectF(dst.centerX()-w/2,dst.centerY()-h/2,dst.centerX()+w/2,dst.centerY()+h/2);color(0xffffffff);c.drawBitmap(b,null,r,p);}
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);scale=Math.min(getWidth()/680f,getHeight()/2048f);left=(getWidth()-680*scale)/2;top=(getHeight()-2048*scale)/2;c.save();c.translate(left,top);c.scale(scale,scale);
-            Bitmap custom=bitmap(data.optString("machine"));
+            Bitmap custom=machineArt;
             if(custom!=null){color(0xffffffff);c.drawBitmap(custom,null,new RectF(0,0,680,2048),p);}
             else{round(c,76,8,608,2040,32,0xffdfc89e);round(c,87,33,597,2017,22,0xfff2deb3);round(c,192,193,386,286,9,0xff222c3e);round(c,204,204,374,276,5,0xff1757a7);txt(c,"COIN",530,120,29,0xff174e8e);color(0xff82888b);c.drawCircle(520,240,67,p);round(c,514,195,526,282,6,0xff202020);round(c,96,443,590,1190,16,0xff67747b);round(c,110,455,576,1178,12,0xffe7e9e8);for(int y=620;y<1180;y+=190)rect(c,113,y,573,y+7,0xffbec4c6);rect(c,336,458,345,1178,0xffbec4c6);round(c,157,1212,419,1432,15,0xffb79d70);round(c,175,1238,406,1319,10,0xff005ebc);txt(c,"カード取出口",290,1287,29,0xffffffff);round(c,178,1326,408,1361,6,0xff171613);round(c,469,1341,591,1434,10,0xff005ebc);txt(c,"COIN",530,1396,25,0xffffffff);color(0xff132942);c.drawCircle(282,1586,138,p);color(0xffa98d56);c.drawCircle(215,1820,62,p);color(0xff171717);c.drawCircle(215,1820,42,p);}
             round(c,204,205,374,276,6,0xff174e96);txt(c,album(name).optInt("price",200)+" P",289,257,42,0xffffffff);
-            round(c,111,457,575,1178,8,0xfff3f1e7);Bitmap cover=bitmap(album(name).optString("cover"));
+            round(c,111,457,575,1178,8,0xfff3f1e7);Bitmap cover=coverArt;
             if(cover!=null)fit(c,cover,new RectF(115,462,571,1173));else{round(c,125,475,561,1160,12,0xff183746);txt(c,"DONIX",343,650,66,0xffd9b671);txt(c,"CARD BATTLE",343,728,42,0xffffffff);String shown=name.length()>12?name.substring(0,12):name;txt(c,shown,343,890,35,0xff61d4c2);txt(c,pool(name).size()+" CARDS",343,990,36,0xffffffff);}
             if(custom==null||(dispensed!=null&&drawing&&dispenseProgress<0.29f)){c.save();c.rotate(angle,282,1586);color(0xff11253c);c.drawCircle(282,1586,127,p);for(int i=0;i<4;i++){double rad=i*Math.PI/2;color(0xff345674);c.drawCircle(282+(float)Math.cos(rad)*73,1586+(float)Math.sin(rad)*73,39,p);}c.restore();}
             if(dispensed!=null&&dispenseProgress>=0.29f)drawDispensed(c);
