@@ -46,6 +46,23 @@ public final class CardRules {
         else if(c.move2.isEmpty()){for(Card x:new Card[]{rows,all})if(!x.move1.isEmpty()&&!x.move1.equals(c.move1)){c.move2=x.move1;c.attack2=x.attack1;break;}}
         effect(c,attacks);
     }
+    private static final String[] GENERATED_MOVES={"スピードアタック","パワーストライク","連続攻撃","突進","衝撃波","旋風撃","稲妻撃","ブレイクアタック","クロスブロー","ファイナルバースト","閃光撃","疾風斬","強襲","エネルギーショット","ソニックブロー","メテオクラッシュ","烈風撃","カウンターブロー","スパークショット","バーストインパクト","流星撃","スラッシュ","スマッシュ","パワーウェーブ"};
+    static int randomHp(Random random){return 600+100*random.nextInt(7);}
+    static int randomPower(Random random,boolean second){return (second?200:100)+100*random.nextInt(5);}
+    static String randomMove(Random random,String other){int start=random.nextInt(GENERATED_MOVES.length);for(int i=0;i<GENERATED_MOVES.length;i++){String n=GENERATED_MOVES[(start+i)%GENERATED_MOVES.length];if(!n.equals(other))return n;}return "アタック";}
+    static void fillMissing(Card c,Random random,boolean missingPower1,boolean missingPower2,boolean generateSecond){
+        if(c.hp==0)c.hp=randomHp(random);
+        if(c.move1.trim().isEmpty())c.move1=randomMove(random,c.move2);
+        if(missingPower1)c.attack1=randomPower(random,false);
+        if(generateSecond||!c.move2.trim().isEmpty()||c.attack2>0){
+            if(c.move2.trim().isEmpty())c.move2=randomMove(random,c.move1);
+            if(missingPower2)c.attack2=randomPower(random,true);
+        }
+    }
+    static void fillImported(Card c,Random random){
+        boolean noFirst=c.move1.trim().isEmpty(),noSecond=c.move2.trim().isEmpty();
+        fillMissing(c,random,noFirst&&c.attack1==0,noSecond&&c.attack2==0,noFirst&&noSecond);
+    }
     static int damage(int base,String a,String b,boolean guard){
         long d=Math.max(0,base); if((a.equals("青")&&b.equals("赤"))||(a.equals("赤")&&b.equals("緑"))||(a.equals("緑")&&b.equals("青")))d*=2;
         if(guard)d/=2;return (int)Math.min(Integer.MAX_VALUE,d);
