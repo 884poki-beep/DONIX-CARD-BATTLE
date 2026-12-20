@@ -49,19 +49,42 @@ public final class CardRules {
     private static final String[] GENERATED_MOVES={"スピードアタック","パワーストライク","連続攻撃","突進","衝撃波","旋風撃","稲妻撃","ブレイクアタック","クロスブロー","ファイナルバースト","閃光撃","疾風斬","強襲","エネルギーショット","ソニックブロー","メテオクラッシュ","烈風撃","カウンターブロー","スパークショット","バーストインパクト","流星撃","スラッシュ","スマッシュ","パワーウェーブ"};
     static int randomHp(Random random){return 600+100*random.nextInt(7);}
     static int randomPower(Random random,boolean second){return (second?200:100)+100*random.nextInt(5);}
-    static String randomMove(Random random,String other){int start=random.nextInt(GENERATED_MOVES.length);for(int i=0;i<GENERATED_MOVES.length;i++){String n=GENERATED_MOVES[(start+i)%GENERATED_MOVES.length];if(!n.equals(other))return n;}return "アタック";}
+    private static final String[] GUNDAM_MOVES={"バルカン","ビームソード","ビームキャノン","キャノン","ファンネル","体当たり","キック","パンチ"};
+    static String randomMove(Random random,String other){return randomMove(random,other,"",Collections.emptyList(),null);}
+    static String randomMove(Random random,String other,String series,List<Card> existing,Card self){
+        ArrayList<String> candidates=new ArrayList<>(Arrays.asList(GENERATED_MOVES));
+        String album=normalize(series==null?"":series);
+        if(album.contains("ガンダム"))candidates.addAll(Arrays.asList(GUNDAM_MOVES));
+        HashMap<String,Integer> used=new HashMap<>();
+        for(Card c:existing){
+            if(c==self||(self!=null&&!self.id.isEmpty()&&self.id.equals(c.id))||!album.equals(normalize(c.series)))continue;
+            if(!c.move1.isEmpty())used.put(c.move1,used.containsKey(c.move1)?used.get(c.move1)+1:1);
+            if(!c.move2.isEmpty())used.put(c.move2,used.containsKey(c.move2)?used.get(c.move2)+1:1);
+        }
+        ArrayList<String> leastUsed=new ArrayList<>();int minimum=Integer.MAX_VALUE;
+        for(String n:candidates){
+            if(n.equals(other))continue;int count=used.containsKey(n)?used.get(n):0;
+            if(count<minimum){minimum=count;leastUsed.clear();}
+            if(count==minimum)leastUsed.add(n);
+        }
+        return leastUsed.get(random.nextInt(leastUsed.size()));
+    }
     static void fillMissing(Card c,Random random,boolean missingPower1,boolean missingPower2,boolean generateSecond){
+        fillMissing(c,random,missingPower1,missingPower2,generateSecond,Collections.emptyList());
+    }
+    static void fillMissing(Card c,Random random,boolean missingPower1,boolean missingPower2,boolean generateSecond,List<Card> existing){
         if(c.hp==0)c.hp=randomHp(random);
-        if(c.move1.trim().isEmpty())c.move1=randomMove(random,c.move2);
+        if(c.move1.trim().isEmpty())c.move1=randomMove(random,c.move2,c.series,existing,c);
         if(missingPower1)c.attack1=randomPower(random,false);
         if(generateSecond||!c.move2.trim().isEmpty()||c.attack2>0){
-            if(c.move2.trim().isEmpty())c.move2=randomMove(random,c.move1);
+            if(c.move2.trim().isEmpty())c.move2=randomMove(random,c.move1,c.series,existing,c);
             if(missingPower2)c.attack2=randomPower(random,true);
         }
     }
-    static void fillImported(Card c,Random random){
+    static void fillImported(Card c,Random random){fillImported(c,random,Collections.emptyList());}
+    static void fillImported(Card c,Random random,List<Card> existing){
         boolean noFirst=c.move1.trim().isEmpty(),noSecond=c.move2.trim().isEmpty();
-        fillMissing(c,random,noFirst&&c.attack1==0,noSecond&&c.attack2==0,noFirst&&noSecond);
+        fillMissing(c,random,noFirst&&c.attack1==0,noSecond&&c.attack2==0,noFirst&&noSecond,existing);
     }
     static int damage(int base,String a,String b,boolean guard){
         long d=Math.max(0,base); if((a.equals("青")&&b.equals("赤"))||(a.equals("赤")&&b.equals("緑"))||(a.equals("緑")&&b.equals("青")))d*=2;
