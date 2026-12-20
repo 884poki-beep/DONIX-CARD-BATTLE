@@ -95,15 +95,16 @@ final class Gacha {
 
     void closedBook(String n){
         readingBook=true;current=n;bookPage=-1;a.screen(n+"  •  "+collected(n)+"/"+pool(n).size()+" 種類");
-        AlbumCover cover=new AlbumCover(n);a.body.addView(cover,new LinearLayout.LayoutParams(-1,a.dp(430)));cover.setContentDescription(n+" のアルバムを開く");cover.setOnClickListener(v->openBook(n,0,0));
-        a.button(a.body,"アルバムを開く",()->openBook(n,0,0));a.button(a.body,"アルバム編集・表紙登録",()->details(n,true));a.button(a.body,"ガチャを回す",()->machine(n));a.button(a.body,"アルバム一覧へ",()->list(false));
+        AlbumCover cover=new AlbumCover(n);a.body.addView(cover,new LinearLayout.LayoutParams(-1,a.dp(430)));cover.setContentDescription(n+" のアルバムを開く");cover.setOnClickListener(v->animateOpen(n,cover));
+        a.button(a.body,"アルバムを開く",()->animateOpen(n,cover));a.button(a.body,"アルバム編集・表紙登録",()->details(n,true));a.button(a.body,"ガチャを回す",()->machine(n));a.button(a.body,"アルバム一覧へ",()->list(false));
     }
-    boolean backBook(){if(!readingBook)return false;if(bookPage>=0){String n=current;readingBook=false;bookPage=-1;closedBook(n);bookPage=-1;}else list(false);return true;}
+    void animateOpen(String n,AlbumCover cover){if(!cover.isEnabled())return;cover.setEnabled(false);cover.setPivotX(cover.getWidth()*0.16f);cover.animate().rotationY(-70).setDuration(200).withEndAction(()->{if(cover.isAttachedToWindow())openBook(n,0,0);}).start();}
+    boolean backBook(){if(!readingBook)return false;if(bookPage>=0)closedBook(current);else list(false);return true;}
     void openBook(String n,int index,int direction){
         readingBook=true;current=n;ArrayList<Card> p=pool(n);int pages=Math.max(1,(p.size()+5)/6);bookPage=Math.min(pages-1,Math.max(0,index));int selected=bookPage;
         a.screen(n+"  •  "+collected(n)+"/"+p.size()+" 種類");
         BinderPage pageView=new BinderPage(n,p,selected,pages);a.body.addView(pageView,new LinearLayout.LayoutParams(-1,a.dp(465)));
-        if(direction!=0){pageView.setTranslationX(a.dp(24)*direction);pageView.animate().translationX(0).setDuration(220).start();}
+        if(direction!=0){pageView.setTranslationX(a.dp(24)*direction);pageView.animate().translationX(0).setDuration(220).start();}else{pageView.setRotationY(14);pageView.animate().rotationY(0).setDuration(180).start();}
         LinearLayout nav=new LinearLayout(a);a.body.addView(nav);
         Button prev=new Button(a);prev.setText("◀ 前");prev.setEnabled(selected>0);nav.addView(prev,new LinearLayout.LayoutParams(0,a.dp(52),1));prev.setOnClickListener(v->openBook(n,selected-1,-1));
         TextView label=a.text((selected+1)+" / "+pages,16,a.GOLD);label.setGravity(Gravity.CENTER);nav.addView(label,new LinearLayout.LayoutParams(0,a.dp(52),1));label.setOnClickListener(v->{String[] labels=new String[pages];for(int i=0;i<pages;i++)labels[i]="ページ "+(i+1);new AlertDialog.Builder(a).setTitle("ページを選択").setItems(labels,(d,w)->openBook(n,w,w>selected?1:-1)).show();});
@@ -168,7 +169,7 @@ final class Gacha {
     private void pickImage(int req,String n){pendingCover=n;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,req);}
     void receive(int req,Uri uri){
         try{Bitmap b=a.decode(uri);if(b==null)throw new IOException();int max=req==30?800:req==33?1200:1800;float s=Math.min(1f,max/(float)Math.max(b.getWidth(),b.getHeight()));if(s<1)b=Bitmap.createScaledBitmap(b,Math.max(1,(int)(b.getWidth()*s)),Math.max(1,(int)(b.getHeight()*s)),true);
-            ByteArrayOutputStream out=new ByteArrayOutputStream();b.compress(Bitmap.CompressFormat.PNG,100,out);if(out.size()>5*1024*1024)throw new IOException();
+            ByteArrayOutputStream out=new ByteArrayOutputStream();if(!b.compress(req==33?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,req==33?92:100,out))throw new IOException();if(out.size()>5*1024*1024)throw new IOException();
             String encoded=Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP);
             if(req==30&&pendingCover!=null){set(album(pendingCover),"cover",encoded);cache.clear();save();details(pendingCover,true);}
             else if(req==33&&pendingCover!=null){set(album(pendingCover),"albumCover",encoded);cache.clear();save();details(pendingCover,true);}else if(req==31){set(data,"machine",encoded);cache.clear();save();list(true);}
