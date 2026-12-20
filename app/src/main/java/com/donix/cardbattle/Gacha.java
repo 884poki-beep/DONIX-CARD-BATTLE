@@ -120,12 +120,12 @@ final class Gacha {
         readingBook=true;current=n;ArrayList<Card> p=pool(n);int pages=Math.max(1,(p.size()+5)/6);bookPage=Math.min(pages-1,Math.max(0,index));int selected=bookPage;
         a.screen(n+"  •  "+collected(n)+"/"+p.size()+" 種類");
         BinderPage pageView=new BinderPage(n,p,selected,pages);a.body.addView(pageView,new LinearLayout.LayoutParams(-1,a.dp(465)));
-        if(direction!=0){pageView.setTranslationX(a.dp(24)*direction);pageView.animate().translationX(0).setDuration(220).start();}else{pageView.setRotationY(14);pageView.animate().rotationY(0).setDuration(180).start();}
+        pageView.setCameraDistance(a.dp(2200));if(direction!=0){pageView.setRotationY(direction>0?65f:-65f);pageView.setAlpha(.82f);pageView.turning=true;pageView.post(()->{pageView.setPivotX(direction>0?pageView.getWidth():0);pageView.setPivotY(pageView.getHeight()/2f);pageView.animate().rotationY(0).alpha(1f).setDuration(260).withEndAction(()->pageView.turning=false).start();});}else{pageView.setRotationY(14);pageView.animate().rotationY(0).setDuration(180).start();}
         LinearLayout nav=new LinearLayout(a);a.body.addView(nav);
-        Button prev=new Button(a);prev.setText("◀ 前");prev.setEnabled(selected>0);nav.addView(prev,new LinearLayout.LayoutParams(0,a.dp(52),1));prev.setOnClickListener(v->openBook(n,selected-1,-1));
-        TextView label=a.text((selected+1)+" / "+pages,16,a.GOLD);label.setGravity(Gravity.CENTER);nav.addView(label,new LinearLayout.LayoutParams(0,a.dp(52),1));label.setOnClickListener(v->{String[] labels=new String[pages];for(int i=0;i<pages;i++)labels[i]="ページ "+(i+1);new AlertDialog.Builder(a).setTitle("ページを選択").setItems(labels,(d,w)->openBook(n,w,w>selected?1:-1)).show();});
-        Button next=new Button(a);next.setText("次 ▶");next.setEnabled(selected+1<pages);nav.addView(next,new LinearLayout.LayoutParams(0,a.dp(52),1));next.setOnClickListener(v->openBook(n,selected+1,1));
-        a.label(a.body,"左右にスワイプでページ移動・カードをタップで拡大",12,a.MUTED);
+        Button prev=new Button(a);prev.setText("◀ 前");prev.setEnabled(selected>0);nav.addView(prev,new LinearLayout.LayoutParams(0,a.dp(52),1));prev.setOnClickListener(v->pageView.turnTo(selected-1));
+        TextView label=a.text((selected+1)+" / "+pages,16,a.GOLD);label.setGravity(Gravity.CENTER);nav.addView(label,new LinearLayout.LayoutParams(0,a.dp(52),1));label.setOnClickListener(v->{String[] labels=new String[pages];for(int i=0;i<pages;i++)labels[i]="ページ "+(i+1);new AlertDialog.Builder(a).setTitle("ページを選択").setItems(labels,(d,w)->pageView.turnTo(w)).show();});
+        Button next=new Button(a);next.setText("次 ▶");next.setEnabled(selected+1<pages);nav.addView(next,new LinearLayout.LayoutParams(0,a.dp(52),1));next.setOnClickListener(v->pageView.turnTo(selected+1));
+        a.label(a.body,"ページを左へスライド：次へ / 右へ：前へ・タップで拡大",12,a.MUTED);
         a.button(a.body,"アルバムを閉じる",()->{closedBook(n);bookPage=-1;});
         a.button(a.body,"アルバム一覧へ",()->list(false));
     }
@@ -154,7 +154,7 @@ final class Gacha {
         }
     }
     final class BinderPage extends BookArt{
-        final String name;final ArrayList<Card> cards;final int page,pages;final Bitmap[] images=new Bitmap[6];float scale=1,dx,dy,startX,startY;boolean horizontal;
+        final String name;final ArrayList<Card> cards;final int page,pages;final Bitmap[] images=new Bitmap[6];float scale=1,dx,dy,startX,startY;boolean horizontal,verticalGesture,turning;
         BinderPage(String n,ArrayList<Card> p,int page,int pages){name=n;cards=p;this.page=page;this.pages=pages;setContentDescription(n+" ページ "+(page+1)+" / "+pages);for(int i=0;i<6;i++){int k=page*6+i;if(k<p.size())images[i]=a.cardBitmap(p.get(k),260,360);}}
         RectF pocket(int i){int col=i%3,row=i/3;float x=58+col*198,y=93+row*326;return new RectF(x,y,x+184,y+302);}
         @Override protected void onDraw(Canvas c){super.onDraw(c);scale=Math.min(getWidth()/680f,getHeight()/800f);dx=(getWidth()-680*scale)/2;dy=(getHeight()-800*scale)/2;begin(c,680,800);
@@ -171,7 +171,36 @@ final class Gacha {
             }
             text(c,"PAGE  "+(page+1)+" / "+pages,350,752,17,0xffd5c399,false);c.restore();
         }
-        @Override public boolean onTouchEvent(MotionEvent e){switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:startX=e.getX();startY=e.getY();horizontal=false;return true;case MotionEvent.ACTION_MOVE:if(Math.abs(e.getX()-startX)>a.dp(12)&&Math.abs(e.getX()-startX)>Math.abs(e.getY()-startY)){horizontal=true;getParent().requestDisallowInterceptTouchEvent(true);}return true;case MotionEvent.ACTION_UP:getParent().requestDisallowInterceptTouchEvent(false);float delta=e.getX()-startX;if(horizontal&&Math.abs(delta)>a.dp(45)){int p=page+(delta<0?1:-1);if(p>=0&&p<pages)openBook(name,p,delta<0?1:-1);return true;}if(Math.abs(delta)<a.dp(12)&&Math.abs(e.getY()-startY)<a.dp(12)){float x=(e.getX()-dx)/scale,y=(e.getY()-dy)/scale;for(int i=0;i<6;i++){int k=page*6+i;if(k<cards.size()&&pocket(i).contains(x,y)){performClick();Card card=cards.get(k);a.zoom(card);break;}}}return true;case MotionEvent.ACTION_CANCEL:getParent().requestDisallowInterceptTouchEvent(false);return true;default:return true;}}
+        void turnTo(int target){
+            if(turning||target==page||target<0||target>=pages||!isAttachedToWindow())return;
+            turning=true;int direction=target>page?1:-1;
+            setPivotX(direction>0?dx:dx+680*scale);setPivotY(getHeight()/2f);
+            animate().rotationY(direction>0?-78f:78f).alpha(.78f).setDuration(270)
+                .setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator())
+                .withEndAction(()->{if(isAttachedToWindow())openBook(name,target,direction);}).start();
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            if(turning)return true;
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:startX=e.getX();startY=e.getY();horizontal=false;verticalGesture=false;getParent().requestDisallowInterceptTouchEvent(true);return true;
+                case MotionEvent.ACTION_MOVE:
+                    float mx=e.getX()-startX,my=e.getY()-startY;
+                    if(!horizontal&&!verticalGesture&&Math.max(Math.abs(mx),Math.abs(my))>a.dp(8)){
+                        horizontal=Math.abs(mx)>=Math.abs(my)*.85f;
+                        verticalGesture=!horizontal;
+                        if(verticalGesture)getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                    float delta=e.getX()-startX,dyTouch=e.getY()-startY;
+                    if(!verticalGesture&&Math.abs(delta)>a.dp(24)&&Math.abs(delta)>=Math.abs(dyTouch)*.85f){turnTo(page+(delta<0?1:-1));return true;}
+                    if(!horizontal&&!verticalGesture&&Math.abs(delta)<a.dp(12)&&Math.abs(dyTouch)<a.dp(12)&&scale>0){float x=(e.getX()-dx)/scale,y=(e.getY()-dy)/scale;for(int i=0;i<6;i++){int k=page*6+i;if(k<cards.size()&&pocket(i).contains(x,y)){performClick();a.zoom(cards.get(k));break;}}}
+                    return true;
+                case MotionEvent.ACTION_CANCEL:getParent().requestDisallowInterceptTouchEvent(false);horizontal=false;verticalGesture=false;return true;
+                default:return true;
+            }
+        }
         @Override public boolean performClick(){super.performClick();return true;}
     }
 
