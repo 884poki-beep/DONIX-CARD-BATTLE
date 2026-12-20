@@ -83,12 +83,12 @@ final class Gacha {
         if(edit){
             a.button(a.body,"ジャケット画像を登録・変更",()->pickImage(30,n));
             a.button(a.body,"価格設定："+album(n).optInt("price",200)+" P",()->price(n));
-            a.button(a.body,"登録カードをこのアルバムへ移動",()->assign(n));
+            a.button(a.body,"＋ このアルバムにカードをまとめて登録",()->a.pickAlbum(n));a.button(a.body,"登録カードをこのアルバムへ移動",()->assign(n));
         }else{a.button(a.body,"ガチャを回す",()->machine(n));a.button(a.body,"アルバム編集",()->details(n,true));}
         ArrayList<Card> p=pool(n);a.label(a.body,edit?"収録カード（編集用）":"所持カード・未入手図鑑",16,a.GOLD);
         for(int i=0;i<p.size();i+=3){
             LinearLayout row=new LinearLayout(a);a.body.addView(row);
-            for(int k=i;k<Math.min(i+3,p.size());k++){Card c=p.get(k);LinearLayout tile=a.vertical();tile.setGravity(Gravity.CENTER);row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));if(edit||count(c)>0){ImageView im=a.photo(c,94,132);tile.addView(im);im.setOnClickListener(v->a.zoom(c));a.label(tile,c.name+" ×"+count(c),12,a.WHITE);}else{TextView t=a.text("？",32,a.MUTED);t.setGravity(Gravity.CENTER);t.setBackground(a.bg(a.PANEL,6));tile.addView(t,new LinearLayout.LayoutParams(a.dp(94),a.dp(132)));a.label(tile,"未入手",12,a.MUTED);}}
+            for(int k=i;k<Math.min(i+3,p.size());k++){Card c=p.get(k);LinearLayout tile=a.vertical();tile.setGravity(Gravity.CENTER);row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));if(edit||count(c)>0){ImageView im=a.photo(c,94,132);tile.addView(im);im.setOnClickListener(v->{if(edit)a.albumEdit(c,n);else a.zoom(c);});a.label(tile,c.name+" ×"+count(c),12,a.WHITE);}else{TextView t=a.text("？",32,a.MUTED);t.setGravity(Gravity.CENTER);t.setBackground(a.bg(a.PANEL,6));tile.addView(t,new LinearLayout.LayoutParams(a.dp(94),a.dp(132)));a.label(tile,"未入手",12,a.MUTED);}}
         }
         a.button(a.body,"戻る",()->{if(edit)details(n,false);else list(false);});
     }
@@ -96,9 +96,10 @@ final class Gacha {
     void closedBook(String n){
         readingBook=true;current=n;bookPage=-1;a.screen(n+"  •  "+collected(n)+"/"+pool(n).size()+" 種類");
         AlbumCover cover=new AlbumCover(n);a.body.addView(cover,new LinearLayout.LayoutParams(-1,a.dp(430)));cover.setContentDescription(n+" のアルバムを開く");cover.setOnClickListener(v->animateOpen(n,cover));
-        a.button(a.body,"アルバムを開く",()->animateOpen(n,cover));a.button(a.body,"アルバム編集・表紙登録",()->details(n,true));a.button(a.body,"ガチャを回す",()->machine(n));a.button(a.body,"アルバム一覧へ",()->list(false));
+        a.button(a.body,"アルバムを開く",()->animateOpen(n,cover));a.button(a.body,"アルバム編集・表紙登録",()->details(n,true));a.button(a.body,"＋ このアルバムにカードをまとめて登録",()->a.pickAlbum(n));a.button(a.body,"ガチャを回す",()->machine(n));a.button(a.body,"アルバム一覧へ",()->list(false));
     }
     void animateOpen(String n,AlbumCover cover){if(!cover.isEnabled())return;cover.setEnabled(false);cover.setPivotX(cover.getWidth()*0.16f);cover.animate().rotationY(-70).setDuration(200).withEndAction(()->{if(cover.isAttachedToWindow())openBook(n,0,0);}).start();}
+    void leaveBook(){readingBook=false;}
     boolean backBook(){if(!readingBook)return false;if(bookPage>=0)closedBook(current);else list(false);return true;}
     void openBook(String n,int index,int direction){
         readingBook=true;current=n;ArrayList<Card> p=pool(n);int pages=Math.max(1,(p.size()+5)/6);bookPage=Math.min(pages-1,Math.max(0,index));int selected=bookPage;
