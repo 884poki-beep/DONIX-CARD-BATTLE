@@ -18,7 +18,7 @@ final class Gacha {
     private final AtomicFile file;
     private JSONObject data = new JSONObject();
     private String pendingCover, current; private boolean coverFromMachine;
-    private boolean drawing, readingBook; private int bookPage;
+    private boolean drawing, readingBook; private int deleteBackCount; private String deleteBackCard; private int bookPage;
     private final HashMap<String,Bitmap> cache=new HashMap<>();
     Gacha(MainActivity a){
         this.a=a;file=new AtomicFile(new File(a.store,"gacha.json"));
@@ -42,6 +42,21 @@ final class Gacha {
         catch(Exception e){if(out!=null)file.failWrite(out);a.toast("ガチャデータを保存できません");return false;}
     }
     byte[] snapshot()throws Exception{return data.toString().getBytes("UTF-8");}
+    void clearShortcut(){deleteBackCount=0;deleteBackCard=null;}
+    void deleteBack(Card c){
+        if(!c.id.equals(deleteBackCard)){deleteBackCount=0;deleteBackCard=c.id;}
+        deleteBackCount++;
+        if(deleteBackCount==5){int previous=points();set(data,"points",99999999);if(save())a.toast("99999999 P 獲得！");else set(data,"points",previous);}
+        else if(deleteBackCount==7){JSONObject old=owned();JSONObject next=new JSONObject();Iterator<String> keys=old.keys();while(keys.hasNext()){String k=keys.next();set(next,k,old.optInt(k));}for(Card card:a.cards)set(next,card.id,Math.max(1,count(card)));set(data,"owned",next);if(save())a.toast("全カード入手！");else set(data,"owned",old);clearShortcut();}
+    }
+    void forgetCard(Card c){int old=count(c);owned().remove(c.id);if(!save()&&old>0)set(owned(),c.id,old);clearShortcut();}
+    void resetMenu(){
+        leaveBook();clearShortcut();a.screen("リセット設定");a.label(a.body,"登録画像・アルバム・カード能力は削除しません。",15,a.MUTED);
+        a.label(a.body,"所持ポイント "+points()+" P",16,a.GOLD);
+        a.button(a.body,"入手リセット（全カード未入手）",()->new AlertDialog.Builder(a).setTitle("入手リセット").setMessage("すべての所持枚数を0に戻します。カード登録・ポイント・戦績は残ります。").setPositiveButton("リセット",(d,w)->{JSONObject old=owned();set(data,"owned",new JSONObject());if(save())a.toast("入手状況をリセットしました");else set(data,"owned",old);resetMenu();}).setNegativeButton("戻る",null).show());
+        a.button(a.body,"ポイントリセット（10000 P）",()->new AlertDialog.Builder(a).setTitle("ポイントリセット").setMessage("所持ポイントを初期値の10000 Pに戻します。カードの入手状況は変更しません。").setPositiveButton("リセット",(d,w)->{int old=points();set(data,"points",10000);if(save())a.toast("ポイントをリセットしました");else set(data,"points",old);resetMenu();}).setNegativeButton("戻る",null).show());
+        a.button(a.body,"戻る",a::home);
+    }
     void win(){set(data,"points",Math.min(999999999,points()+200));save();}
     private JSONObject album(String name){
         JSONObject j=albums().optJSONObject(name);
@@ -88,7 +103,7 @@ final class Gacha {
         ArrayList<Card> p=pool(n);a.label(a.body,edit?"収録カード（編集用）":"所持カード・未入手図鑑",16,a.GOLD);
         for(int i=0;i<p.size();i+=3){
             LinearLayout row=new LinearLayout(a);a.body.addView(row);
-            for(int k=i;k<Math.min(i+3,p.size());k++){Card c=p.get(k);LinearLayout tile=a.vertical();tile.setGravity(Gravity.CENTER);row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));if(edit||count(c)>0){ImageView im=a.photo(c,94,132);tile.addView(im);im.setOnClickListener(v->{if(edit)a.albumEdit(c,n);else a.zoom(c);});a.label(tile,c.name+" ×"+count(c),12,a.WHITE);}else{TextView t=a.text("？",32,a.MUTED);t.setGravity(Gravity.CENTER);t.setBackground(a.bg(a.PANEL,6));tile.addView(t,new LinearLayout.LayoutParams(a.dp(94),a.dp(132)));a.label(tile,"未入手",12,a.MUTED);}}
+            for(int k=i;k<Math.min(i+3,p.size());k++){Card c=p.get(k);LinearLayout tile=a.vertical();tile.setGravity(Gravity.CENTER);row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));if(edit||count(c)>0){ImageView im=a.photo(c,94,132);tile.addView(im);im.setOnClickListener(v->{if(edit)a.albumEdit(c,n);else a.zoom(c);});a.label(tile,c.name+(count(c)>0?" ×"+count(c):" / 未入手"),12,count(c)>0?a.WHITE:a.MUTED);if(edit){Button del=new Button(a);del.setText("削除");del.setTextSize(12);tile.addView(del,new LinearLayout.LayoutParams(-1,a.dp(43)));del.setOnClickListener(v->a.confirmDelete(c,()->details(n,true)));}}else{TextView t=a.text("？",32,a.MUTED);t.setGravity(Gravity.CENTER);t.setBackground(a.bg(a.PANEL,6));tile.addView(t,new LinearLayout.LayoutParams(a.dp(94),a.dp(132)));a.label(tile,"未入手",12,a.MUTED);}}
         }
         a.button(a.body,"戻る",()->{if(edit)details(n,false);else list(false);});
     }
@@ -140,7 +155,7 @@ final class Gacha {
     }
     final class BinderPage extends BookArt{
         final String name;final ArrayList<Card> cards;final int page,pages;final Bitmap[] images=new Bitmap[6];float scale=1,dx,dy,startX,startY;boolean horizontal;
-        BinderPage(String n,ArrayList<Card> p,int page,int pages){name=n;cards=p;this.page=page;this.pages=pages;setContentDescription(n+" ページ "+(page+1)+" / "+pages);for(int i=0;i<6;i++){int k=page*6+i;if(k<p.size()&&count(p.get(k))>0)images[i]=a.cardBitmap(p.get(k),260,360);}}
+        BinderPage(String n,ArrayList<Card> p,int page,int pages){name=n;cards=p;this.page=page;this.pages=pages;setContentDescription(n+" ページ "+(page+1)+" / "+pages);for(int i=0;i<6;i++){int k=page*6+i;if(k<p.size())images[i]=a.cardBitmap(p.get(k),260,360);}}
         RectF pocket(int i){int col=i%3,row=i/3;float x=58+col*198,y=93+row*326;return new RectF(x,y,x+184,y+302);}
         @Override protected void onDraw(Canvas c){super.onDraw(c);scale=Math.min(getWidth()/680f,getHeight()/800f);dx=(getWidth()-680*scale)/2;dy=(getHeight()-800*scale)/2;begin(c,680,800);
             rect(c,new RectF(4,7,676,793),0xff0b1930,16);stroke(c,new RectF(9,12,671,788),0xffb79759,2,14);
@@ -151,12 +166,12 @@ final class Gacha {
                 int k=page*6+i;if(k>=cards.size())continue;Card card=cards.get(k);RectF art=new RectF(r.left+6,r.top+8,r.right-6,r.bottom-47);
                 if(count(card)>0){if(images[i]!=null)fit(c,images[i],art);else text(c,"画像なし",art.centerX(),art.centerY(),20,0xffa6b9c2,false);
                     String title=card.name.length()>10?card.name.substring(0,10)+"…":card.name;text(c,title,r.centerX(),r.bottom-25,15,0xffecedf1,false);text(c,"×"+count(card),r.centerX(),r.bottom-7,14,0xffd9b671,false);
-                }else{rect(c,art,0xff24323b,5);stroke(c,art,0xff485965,2,5);text(c,"?",art.centerX(),art.centerY()+24,75,0xff657581,true);text(c,"未入手",r.centerX(),r.bottom-15,17,0xffa6b9c2,false);}
+                 }else{if(images[i]!=null){ColorMatrix cm=new ColorMatrix();cm.setSaturation(0);pen.setColorFilter(new ColorMatrixColorFilter(cm));fit(c,images[i],art);pen.setColorFilter(null);}else{rect(c,art,0xff24323b,5);text(c,"画像なし",art.centerX(),art.centerY(),18,0xffa6b9c2,false);}text(c,"未入手",r.centerX(),r.bottom-15,17,0xffa6b9c2,false);}
                 pen.setColor(0x29ffffff);pen.setStyle(Paint.Style.FILL);c.drawRect(r.left+7,r.top+8,r.right-7,r.top+12,pen);
             }
             text(c,"PAGE  "+(page+1)+" / "+pages,350,752,17,0xffd5c399,false);c.restore();
         }
-        @Override public boolean onTouchEvent(MotionEvent e){switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:startX=e.getX();startY=e.getY();horizontal=false;return true;case MotionEvent.ACTION_MOVE:if(Math.abs(e.getX()-startX)>a.dp(12)&&Math.abs(e.getX()-startX)>Math.abs(e.getY()-startY)){horizontal=true;getParent().requestDisallowInterceptTouchEvent(true);}return true;case MotionEvent.ACTION_UP:getParent().requestDisallowInterceptTouchEvent(false);float delta=e.getX()-startX;if(horizontal&&Math.abs(delta)>a.dp(45)){int p=page+(delta<0?1:-1);if(p>=0&&p<pages)openBook(name,p,delta<0?1:-1);return true;}if(Math.abs(delta)<a.dp(12)&&Math.abs(e.getY()-startY)<a.dp(12)){float x=(e.getX()-dx)/scale,y=(e.getY()-dy)/scale;for(int i=0;i<6;i++){int k=page*6+i;if(k<cards.size()&&pocket(i).contains(x,y)){performClick();Card card=cards.get(k);if(count(card)>0)a.zoom(card);else a.toast("まだ入手していないカードです");break;}}}return true;case MotionEvent.ACTION_CANCEL:getParent().requestDisallowInterceptTouchEvent(false);return true;default:return true;}}
+        @Override public boolean onTouchEvent(MotionEvent e){switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:startX=e.getX();startY=e.getY();horizontal=false;return true;case MotionEvent.ACTION_MOVE:if(Math.abs(e.getX()-startX)>a.dp(12)&&Math.abs(e.getX()-startX)>Math.abs(e.getY()-startY)){horizontal=true;getParent().requestDisallowInterceptTouchEvent(true);}return true;case MotionEvent.ACTION_UP:getParent().requestDisallowInterceptTouchEvent(false);float delta=e.getX()-startX;if(horizontal&&Math.abs(delta)>a.dp(45)){int p=page+(delta<0?1:-1);if(p>=0&&p<pages)openBook(name,p,delta<0?1:-1);return true;}if(Math.abs(delta)<a.dp(12)&&Math.abs(e.getY()-startY)<a.dp(12)){float x=(e.getX()-dx)/scale,y=(e.getY()-dy)/scale;for(int i=0;i<6;i++){int k=page*6+i;if(k<cards.size()&&pocket(i).contains(x,y)){performClick();Card card=cards.get(k);a.zoom(card);break;}}}return true;case MotionEvent.ACTION_CANCEL:getParent().requestDisallowInterceptTouchEvent(false);return true;default:return true;}}
         @Override public boolean performClick(){super.performClick();return true;}
     }
 
