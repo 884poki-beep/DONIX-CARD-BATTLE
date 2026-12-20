@@ -229,7 +229,7 @@ final class Gacha {
         MachineView m=carousel.center;
         LinearLayout navigation=new LinearLayout(a);navigation.setGravity(Gravity.CENTER_VERTICAL);
         Button prev=new Button(a);prev.setText("◀");prev.setEnabled(selected>0);navigation.addView(prev,new LinearLayout.LayoutParams(a.dp(48),a.dp(46)));prev.setOnClickListener(v->carousel.go(-1));
-        TextView indicator=a.text((selected+1)+" / "+choices.size()+"  •  左右スライド",13,a.TEAL);indicator.setGravity(Gravity.CENTER);navigation.addView(indicator,new LinearLayout.LayoutParams(0,a.dp(46),1));
+        TextView indicator=a.text((selected+1)+" / "+choices.size()+" 台  •  左右スライド",13,a.TEAL);indicator.setGravity(Gravity.CENTER);navigation.addView(indicator,new LinearLayout.LayoutParams(0,a.dp(46),1));
         Button next=new Button(a);next.setText("▶");next.setEnabled(selected+1<choices.size());navigation.addView(next,new LinearLayout.LayoutParams(a.dp(48),a.dp(46)));next.setOnClickListener(v->carousel.go(1));a.body.addView(navigation);
         a.button(a.body,"コイン投入・ハンドルを回す",()->draw(n,m));
         a.button(a.body,"ガチャ表紙画像を変更",()->pickImage(30,n,true));if(data.optString("machine").isEmpty())a.button(a.body,"初回のみ：固定筐体画像を登録",()->pickImage(31,n,true));
@@ -288,13 +288,13 @@ final class Gacha {
                     if(!horizontal&&!vertical&&Math.max(Math.abs(dx),Math.abs(dy))>a.dp(8)){
                         horizontal=Math.abs(dx)>Math.abs(dy);vertical=!horizontal;
                         if(vertical)getParent().requestDisallowInterceptTouchEvent(false);
-                        if(horizontal){MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();}
+                        MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();
                     }
                     if(horizontal){if((dx>0&&selected==0)||(dx<0&&selected+1==choices.size()))dx*=.22f;position(Math.max(-stride,Math.min(stride,dx)));return true;}break;
                 case MotionEvent.ACTION_UP:
                     getParent().requestDisallowInterceptTouchEvent(false);
                     if(horizontal){float delta=e.getX()-startX;int step=Math.abs(delta)>a.dp(34)?(delta<0?1:-1):0;if(selected+step<0||selected+step>=choices.size())step=0;settle(step);return true;}
-                    break;
+                    if(vertical)return true;break;
                 case MotionEvent.ACTION_CANCEL:getParent().requestDisallowInterceptTouchEvent(false);if(horizontal){settle(0);return true;}break;
             }
             return super.dispatchTouchEvent(e);
