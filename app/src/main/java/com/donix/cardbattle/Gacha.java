@@ -272,11 +272,36 @@ final class Gacha {
     void releaseSound(){if(sound!=null){sound.release();sound=null;}}
     void playSound(int type){if(sound!=null)sound.play(type,Math.max(0,Math.min(100,data.optInt("seVolume",80))));}
     void soundSettings(){leaveBook();a.screen("ガチャ効果音設定");a.label(a.body,"コイン・ハンドル・カード排出・レア入手音",15,a.WHITE);TextView level=a.text("効果音音量 "+data.optInt("seVolume",80)+" %",16,a.GOLD);a.body.addView(level);SeekBar volume=new SeekBar(a);volume.setMax(100);volume.setProgress(Math.max(0,Math.min(100,data.optInt("seVolume",80))));a.body.addView(volume);volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int n,boolean user){level.setText("効果音音量 "+n+" %");}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){int old=data.optInt("seVolume",80);set(data,"seVolume",bar.getProgress());if(!save()){set(data,"seVolume",old);bar.setProgress(old);}}});prepareSound();a.button(a.body,"試聴",()->playSound(GachaSound.HANDLE));a.button(a.body,"戻る",a::home);}
+    void fixedGachaLine(TextView view,int maxSp,int heightDp){
+        view.setSingleLine(true);view.setMaxLines(1);view.setHorizontallyScrolling(false);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        view.setGravity(Gravity.CENTER_VERTICAL);
+        view.setLayoutParams(new LinearLayout.LayoutParams(-1,a.dp(heightDp)));
+        if(android.os.Build.VERSION.SDK_INT>=26){
+            view.setAutoSizeTextTypeUniformWithConfiguration(9,maxSp,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        }else{
+            view.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void onTextChanged(CharSequence s,int start,int before,int count){view.post(()->fitGachaLine(view,maxSp));}
+                public void afterTextChanged(android.text.Editable e){}
+            });
+            view.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol)fitGachaLine(view,maxSp);});
+            view.post(()->fitGachaLine(view,maxSp));
+        }
+    }
+    void fitGachaLine(TextView view,int maxSp){
+        int width=view.getWidth()-view.getPaddingLeft()-view.getPaddingRight();if(width<=0)return;
+        float unit=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,1,a.getResources().getDisplayMetrics());
+        Paint p=new Paint(view.getPaint());float chosen=maxSp;
+        for(int size=maxSp;size>=9;size--){chosen=size;p.setTextSize(size*unit);if(p.measureText(view.getText().toString())<=width)break;}
+        view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,chosen);
+    }
     void machine(String n){
         prepareSound();
         readingBook=false;current=n;lastMachine=n;drawing=false;a.screen("CARD GACHA  /  "+n);applyBackground(a.root,true);
         TextView heading=(TextView)a.root.getChildAt(1);
-        TextView price=a.text("所持 "+points()+" P  •  "+album(n).optInt("price",200)+" P / 1回",16,a.GOLD);a.body.addView(price);
+        fixedGachaLine(heading,17,32);
+        TextView price=a.text("所持 "+points()+" P  •  "+album(n).optInt("price",200)+" P / 1回",16,a.GOLD);fixedGachaLine(price,16,32);a.body.addView(price);
         ArrayList<String> choices=names();int selected=choices.indexOf(n);
         if(selected<0){list(true);return;}
         MachineCarousel carousel=new MachineCarousel(choices,selected);a.body.addView(carousel,new LinearLayout.LayoutParams(-1,a.dp(520)));
