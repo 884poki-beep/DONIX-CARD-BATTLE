@@ -5,7 +5,7 @@ import java.util.*;
 
 public final class CardRules {
     static class Card {
-        String id="", name="", series="虫神器", attribute="無", rarity="", number="", move1="", move2="", effect="なし", raw="";
+        String id="", name="", series="虫神器", attribute="無", rarity="", number="", move1="", move2="", effect="なし", raw="", skillTheme="";
         int hp=0, cost=0, attack1=0, attack2=0, wins=0, viewRotation=0;
     }
     static String normalize(String s){return Normalizer.normalize(s,Normalizer.Form.NFKC).replaceAll("[ \\t　]+"," ").replace("\r","\n");}
