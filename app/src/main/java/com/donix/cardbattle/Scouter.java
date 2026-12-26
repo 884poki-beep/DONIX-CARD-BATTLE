@@ -8,7 +8,8 @@ import com.donix.cardbattle.CardRules.Card;
 
 /** Non-destructive red-channel viewing and adjustable crop for vintage cards. */
 final class Scouter {
-    static final int NORMAL=0, RED=1, CONTRAST=2, DOTS=3;
+    static final int NORMAL=0, RED=1, CONTRAST=2, DOTS=3, GREEN=4, BLUE=5, RG=6, RB=7, GB=8, AUTO=9;
+    static final String[] MODES={"通常","赤フィルター","赤・強調","粒除去（赤）","緑成分","青成分","赤－緑","赤－青","緑－青","自動候補"};
     static RectF rotate(RectF r,int degrees){
         int n=((degrees%360)+360)%360;
         if(n==90)return new RectF(1-r.bottom,r.left,1-r.top,r.right);
@@ -28,26 +29,48 @@ final class Scouter {
         return Bitmap.createBitmap(src,x,y,right-x,bottom-y);
     }
     static int clamp(int n){return Math.max(0,Math.min(255,n));}
-    static Bitmap filter(Bitmap src,int mode,int strength){
-        if(mode==NORMAL)return src;
+    static int[] channel(int[] pixels,int mode){
+        int[] out=new int[pixels.length];
+        for(int i=0;i<pixels.length;i++){int c=pixels[i],r=Color.red(c),g=Color.green(c),b=Color.blue(c);
+            out[i]=mode==GREEN?g:mode==BLUE?b:mode==RG?(r-g+255)/2:mode==RB?(r-b+255)/2:mode==GB?(g-b+255)/2:r;
+        }return out;
+    }
+    static int[] range(int[] values){
+        int[] hist=new int[256];for(int v:values)hist[v]++;
+        int threshold=Math.max(1,values.length/100),lo=0,hi=255,sum=0;
+        while(lo<255&&(sum+=hist[lo])<threshold)lo++;
+        sum=0;while(hi>0&&(sum+=hist[hi])<threshold)hi--;
+        if(hi-lo<10){int center=(lo+hi)/2;lo=Math.max(0,center-5);hi=Math.min(255,center+5);}
+        return new int[]{lo,hi};
+    }
+    // Prefer a channel with coherent low-frequency variation over high-frequency dot noise.
+    // This is only a suggested candidate; it does not recognize or invent text.
+    static int suggest(int[] pixels,int w,int h,int radius){
+        int best=CONTRAST;double bestScore=-1;
+        for(int mode:new int[]{CONTRAST,GREEN,BLUE,RG,RB,GB}){
+            int[] v=channel(pixels,mode),smooth=blur(v,w,h,Math.max(1,radius));
+            int[] r=range(smooth);double residual=0,edge=0;int n=0,step=Math.max(1,Math.min(w,h)/120);
+            for(int y=step;y<h;y+=step)for(int x=step;x<w;x+=step){int k=y*w+x;residual+=Math.abs(v[k]-smooth[k]);edge+=Math.abs(smooth[k]-smooth[k-step])+Math.abs(smooth[k]-smooth[k-step*w]);n++;}
+            double score=(r[1]-r[0])*(edge/Math.max(1,n)+.5)/(1+residual/Math.max(1,n));
+            if(score>bestScore){bestScore=score;best=mode;}
+        }return best;
+    }
+    static Bitmap filter(Bitmap src,int mode,int strength,int brightness,int dots,boolean invert,int[] selectedMode){
         int w=src.getWidth(),h=src.getHeight(),size=w*h;
-        int[] px=new int[size],red=new int[size];src.getPixels(px,0,w,0,0,w,h);
-        for(int i=0;i<size;i++)red[i]=Color.red(px[i]);
-        if(mode==DOTS){
-            int radius=Math.max(1,Math.min(12,Math.round(w/125f)));
-            red=blur(red,w,h,radius);
-        }
-        int[] histogram=new int[256];for(int v:red)histogram[v]++;
-        int threshold=Math.max(1,size/50),lo=0,hi=255,sum=0;
-        while(lo<254&&(sum+=histogram[lo])<threshold)lo++;
-        sum=0;while(hi>1&&(sum+=histogram[hi])<threshold)hi--;
-        if(hi-lo<8){lo=Math.max(0,lo-4);hi=Math.min(255,hi+4);}
-        final float mix=Math.max(0,Math.min(100,strength))/100f;
+        if(mode==NORMAL){selectedMode[0]=NORMAL;return src;}
+        int[] px=new int[size];src.getPixels(px,0,w,0,0,w,h);
+        int radius=dots==0?0:Math.min(20,Math.max(1,Math.round(dots*Math.max(w,h)/600f)));
+        int actual=mode==AUTO?suggest(px,w,h,Math.max(1,radius)):mode;selectedMode[0]=actual;
+        int[] values=channel(px,actual);
+        if(actual!=RED&&(radius>0||actual==DOTS||mode==AUTO))values=blur(values,w,h,Math.max(1,radius));
+        int[] r=range(values);int lo=r[0],hi=r[1];float mix=Math.max(0,Math.min(100,strength))/100f;
         for(int i=0;i<size;i++){
-            int v=red[i],enhanced=clamp(Math.round((v-lo)*255f/Math.max(1,hi-lo)));
+            int v=values[i],enhanced=clamp(Math.round((v-lo)*255f/Math.max(1,hi-lo)));
+            int q=clamp(Math.round(v*(1-mix)+enhanced*mix)+brightness);
+            if(invert)q=255-q;
             int a=Color.alpha(px[i]);
-            if(mode==RED){int intensity=clamp(Math.round(v*(1+.15f*mix)));px[i]=Color.argb(a,intensity,Math.round(intensity*(1-mix)*.75f),Math.round(intensity*(1-mix)*.75f));}
-            else{int q=clamp(Math.round(v*(1-mix)+enhanced*mix));px[i]=Color.argb(a,q,q,q);}
+            if(actual==RED)px[i]=Color.argb(a,q,Math.round(q*.12f),Math.round(q*.12f));
+            else px[i]=Color.argb(a,q,q,q);
         }
         return Bitmap.createBitmap(px,w,h,Bitmap.Config.ARGB_8888);
     }
@@ -67,30 +90,32 @@ final class Scouter {
         if(a.cards.contains(card)&&a.gacha.count(card)==0){a.toast("入手済みカードでスカウターを使用できます");return;}
         Dialog dlg=new Dialog(a,android.R.style.Theme_Material_NoActionBar);
         LinearLayout panel=a.vertical();panel.setBackgroundColor(0xff101820);panel.setPadding(a.dp(8),a.dp(6),a.dp(8),a.dp(6));
-        TextView title=a.text("DONIX SCOUTER / "+card.name,18,a.GOLD);title.setGravity(Gravity.CENTER);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);panel.addView(title);
+        TextView title=a.text("DONIX SCOUTER PRO / "+card.name,18,a.GOLD);title.setGravity(Gravity.CENTER);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);panel.addView(title);
         ScrollView sc=new ScrollView(a);panel.addView(sc,new LinearLayout.LayoutParams(-1,0,1));LinearLayout body=a.vertical();sc.addView(body);
         final RectF region=bounds(card,rotation);
-        final int[] mode={RED},strength={85};
+        final int[] mode={AUTO},strength={90},brightness={0},dots={2},selectedMode={AUTO};final boolean[] invert={false};
         a.label(body,"枠をドラッグして隠し文字の範囲を指定",14,a.TEAL);
         RegionView preview=new RegionView(a,oriented,region);body.addView(preview,new LinearLayout.LayoutParams(-1,a.dp(210)));
         ImageView result=new ImageView(a);result.setScaleType(ImageView.ScaleType.FIT_CENTER);result.setBackgroundColor(0xff20232a);
-        a.label(body,"拡大プレビュー",15,a.GOLD);body.addView(result,new LinearLayout.LayoutParams(-1,a.dp(145)));
+        TextView resultLabel=a.text("拡大プレビュー",15,a.GOLD);body.addView(resultLabel);body.addView(result,new LinearLayout.LayoutParams(-1,a.dp(165)));
         Runnable refresh=()->{
             Bitmap area=crop(oriented,region);
             // Limit work during interactive adjustment while retaining the sampled source.
-            if(area.getWidth()>900||area.getHeight()>900){float f=900f/Math.max(area.getWidth(),area.getHeight());area=Bitmap.createScaledBitmap(area,Math.max(1,Math.round(area.getWidth()*f)),Math.max(1,Math.round(area.getHeight()*f)),true);}
-            result.setImageBitmap(filter(area,mode[0],strength[0]));preview.invalidate();
+            if(area.getWidth()>1200||area.getHeight()>1200){float f=1200f/Math.max(area.getWidth(),area.getHeight());area=Bitmap.createScaledBitmap(area,Math.max(1,Math.round(area.getWidth()*f)),Math.max(1,Math.round(area.getHeight()*f)),true);}
+            result.setImageBitmap(filter(area,mode[0],strength[0],brightness[0],dots[0],invert[0],selectedMode));resultLabel.setText("拡大プレビュー / "+(mode[0]==AUTO?"自動候補：":"")+MODES[selectedMode[0]]+"  "+area.getWidth()+"×"+area.getHeight());preview.invalidate();
         };
         preview.changed=refresh;
-        LinearLayout modes=new LinearLayout(a);body.addView(modes);
-        String[] names={"通常","赤フィルター","強調","粒除去"};
-        for(int i=0;i<names.length;i++){final int m=i;Button b=new Button(a);b.setText(names[i]);b.setTextSize(12);modes.addView(b,new LinearLayout.LayoutParams(0,a.dp(48),1));b.setOnClickListener(v->{mode[0]=m;refresh.run();});}
-        TextView amount=a.text("強調度 "+strength[0]+"%",14,a.TEAL);body.addView(amount);SeekBar slider=new SeekBar(a);slider.setMax(100);slider.setProgress(strength[0]);body.addView(slider);
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar bar,int n,boolean user){strength[0]=n;amount.setText("強調度 "+n+"%");}
-            public void onStartTrackingTouch(SeekBar bar){}
-            public void onStopTrackingTouch(SeekBar bar){refresh.run();}
+        a.label(body,"解析モード",14,a.TEAL);
+        Spinner modes=new Spinner(a);ArrayAdapter<String> adapter=new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,MODES);modes.setAdapter(adapter);modes.setSelection(AUTO);body.addView(modes);
+        modes.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(android.widget.AdapterView<?> parent,View v,int pos,long id){mode[0]=pos;refresh.run();}
+            public void onNothingSelected(android.widget.AdapterView<?> parent){}
         });
+        addSlider(a,body,"コントラスト",strength,0,100,refresh);
+        addSlider(a,body,"明るさ",brightness,-100,100,refresh);
+        addSlider(a,body,"粒除去の強さ",dots,0,12,refresh);
+        CheckBox reverse=new CheckBox(a);reverse.setText("白黒反転");reverse.setTextColor(a.WHITE);body.addView(reverse);reverse.setOnCheckedChangeListener((v,on)->{invert[0]=on;refresh.run();});
+        a.button(body,"自動候補を再解析",()->{mode[0]=AUTO;modes.setSelection(AUTO);refresh.run();});
         LinearLayout arrows=new LinearLayout(a);body.addView(arrows);
         String[] keys={"←","→","↑","↓","－","＋"};
         for(int i=0;i<keys.length;i++){final int k=i;Button b=new Button(a);b.setText(keys[i]);arrows.addView(b,new LinearLayout.LayoutParams(0,a.dp(44),1));b.setOnClickListener(v->{
@@ -99,7 +124,7 @@ final class Scouter {
             constrain(region);refresh.run();
         });}
         a.button(body,"範囲を初期位置に戻す",()->{region.set(.21f,.03f,.79f,.18f);refresh.run();});
-        a.label(body,"赤色成分の差を使って表示します。印刷や画像圧縮で情報が失われていると読めない場合があります。",12,a.MUTED);
+        a.label(body,"画像の色差を解析します。自動候補は文字の読み取り結果ではありません。粒除去を強くしすぎると文字もぼやけます。元画像の情報が失われている場合は復元できません。",12,a.MUTED);
         a.button(panel,"このカードの範囲を保存",()->{
             RectF r=rotate(region,-rotation);int ox=card.scouterX,oy=card.scouterY,ow=card.scouterW,oh=card.scouterH;
             card.scouterX=Math.round(r.left*1000);card.scouterY=Math.round(r.top*1000);card.scouterW=Math.max(1,Math.round(r.right*1000)-card.scouterX);card.scouterH=Math.max(1,Math.round(r.bottom*1000)-card.scouterY);
@@ -108,6 +133,15 @@ final class Scouter {
         });
         a.button(panel,"カード鑑賞へ戻る",dlg::dismiss);
         refresh.run();dlg.setContentView(panel);dlg.show();if(dlg.getWindow()!=null)dlg.getWindow().setLayout(-1,-1);
+    }
+    static void addSlider(MainActivity a,LinearLayout body,String label,int[] value,int min,int max,Runnable refresh){
+        TextView text=a.text(label+" "+value[0],14,a.TEAL);body.addView(text);
+        SeekBar bar=new SeekBar(a);bar.setMax(max-min);bar.setProgress(value[0]-min);body.addView(bar);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onProgressChanged(SeekBar b,int n,boolean user){value[0]=n+min;text.setText(label+" "+value[0]);}
+            public void onStartTrackingTouch(SeekBar b){}
+            public void onStopTrackingTouch(SeekBar b){refresh.run();}
+        });
     }
     static void constrain(RectF r){
         if(r.left<0)r.offset(-r.left,0);if(r.right>1)r.offset(1-r.right,0);
