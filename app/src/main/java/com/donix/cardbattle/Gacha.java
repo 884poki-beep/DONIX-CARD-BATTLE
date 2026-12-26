@@ -61,13 +61,15 @@ final class Gacha {
     int xp(Card c){JSONObject g=growth().optJSONObject(c.id);return g==null?0:Math.max(0,Math.min(9900,g.optInt("xp")));}
     int level(Card c){return 1+xp(c)/100;}
     int breaks(Card c){JSONObject g=growth().optJSONObject(c.id);return g==null?0:Math.max(0,Math.min(10,g.optInt("breaks")));}
-    double growthMultiplier(Card c){return 1+.018*(level(c)-1)+.10*breaks(c);}
+    double growthMultiplier(Card c){return 1+.018*(level(c)-1)+(level(c)>=5?.10*breaks(c):0);}
+    int battleHp(Card c){return (int)Math.round(GrowthRules.BASE_HP*growthMultiplier(c));}
+    int battleAttack(Card c){return (int)Math.round(GrowthRules.BASE_ATTACK*growthMultiplier(c));}
     int towerBest(){return Math.max(0,Math.min(100,data.optInt("towerBest")));}
     int towerFloor(){return Math.max(1,Math.min(101,data.optInt("towerFloor",1)));}
     private JSONObject growthValue(int xp,int breaks){JSONObject g=new JSONObject();set(g,"xp",xp);set(g,"breaks",breaks);return g;}
     private void restoreKey(JSONObject j,String key,Object old){if(old==null)j.remove(key);else set(j,key,old);}
     boolean limitBreak(Card c){
-        if(count(c)<2||breaks(c)>=10)return false;
+        if(count(c)<2||breaks(c)>=10||level(c)<5)return false;
         int old=count(c);Object oldGrowth=growth().opt(c.id);set(owned(),c.id,old-1);
         set(growth(),c.id,growthValue(xp(c),breaks(c)+1));
         if(save())return true;set(owned(),c.id,old);restoreKey(growth(),c.id,oldGrowth);return false;
@@ -365,7 +367,7 @@ final class Gacha {
         if(!save()){set(data,"points",before);set(owned(),c.id,old);return;}
         drawing=true;playSound(GachaSound.COIN);for(int i=0;i<a.body.getChildCount();i++){View v=a.body.getChildAt(i);if(v instanceof Button)v.setEnabled(false);}m.dispense(c,()->{drawing=false;if(!m.isAttachedToWindow())return;a.screen(old==0?"NEW CARD GET！":"カード GET！");applyBackground(a.root,true);ImageView im=a.photo(c,240,336);LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,a.dp(336));imageParams.gravity=Gravity.CENTER;im.setLayoutParams(imageParams);im.setAlpha(1f);im.setVisibility(View.VISIBLE);a.body.addView(im);im.setOnClickListener(v->a.zoom(c));if(a.cardBitmap(c,240,336)==null){a.label(a.body,"画像を読み込めません。カード画像を再登録してください。",14,a.MUTED);a.button(a.body,"カード画像を再登録",()->a.repairImage(c));}a.label(a.body,c.name+"  "+c.rarity,22,a.GOLD);a.label(a.body,"所持 "+count(c)+" 枚  /  残り "+points()+" P",16,a.TEAL);a.button(a.body,"もう一回",()->machine(n));a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);});
     }
-    void ownedScreen(){leaveBook();a.screen("所持カード");for(Card c:a.cards)if(count(c)>0){LinearLayout r=new LinearLayout(a);ImageView image=a.photo(c,68,96);r.addView(image);image.setOnClickListener(v->a.zoom(c));LinearLayout col=a.vertical();r.addView(col,new LinearLayout.LayoutParams(0,-2,1));a.label(col,c.name+" ×"+count(c),18,a.WHITE);a.label(col,c.series+" / HP "+c.hp,14,a.TEAL);Button edit=new Button(a);edit.setText("編集");r.addView(edit,new LinearLayout.LayoutParams(-2,a.dp(48)));edit.setOnClickListener(v->a.ownedEdit(c));a.body.addView(r);r.setOnClickListener(v->a.ownedEdit(c));}a.button(a.body,"戻る",a::home);}
+    void ownedScreen(){leaveBook();a.screen("所持カード");for(Card c:a.cards)if(count(c)>0){LinearLayout r=new LinearLayout(a);ImageView image=a.photo(c,68,96);r.addView(image);image.setOnClickListener(v->a.zoom(c));LinearLayout col=a.vertical();r.addView(col,new LinearLayout.LayoutParams(0,-2,1));a.label(col,c.name+" ×"+count(c),18,a.WHITE);a.label(col,c.series+" / Lv."+level(c)+" / HP "+battleHp(c),14,a.TEAL);Button edit=new Button(a);edit.setText("編集");r.addView(edit,new LinearLayout.LayoutParams(-2,a.dp(48)));edit.setOnClickListener(v->a.ownedEdit(c));a.body.addView(r);r.setOnClickListener(v->a.ownedEdit(c));}a.button(a.body,"戻る",a::home);}
     void merge(byte[] bytes,boolean empty)throws Exception{
         JSONObject incoming=new JSONObject(new String(bytes,"UTF-8"));JSONObject ia=incoming.optJSONObject("albums"),io=incoming.optJSONObject("owned");
         if(ia==null||io==null)throw new IOException("不正なガチャデータ");
