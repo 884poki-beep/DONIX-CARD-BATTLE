@@ -28,7 +28,7 @@ final class Gacha {
     private void initialize(){
         try{if(data.optJSONObject("albums")==null)data.put("albums",new JSONObject());
             if(data.optJSONObject("owned")==null)data.put("owned",new JSONObject());
-            if(!data.has("points"))data.put("points",10000);
+            if(!data.has("points"))data.put("points",10000);if(data.optJSONObject("growth")==null)data.put("growth",new JSONObject());
         }catch(JSONException e){throw new IllegalStateException(e);}
     }
     private JSONObject albums(){return data.optJSONObject("albums");}
@@ -49,13 +49,36 @@ final class Gacha {
         if(deleteBackCount==5){int previous=points();set(data,"points",99999999);if(save())a.toast("99999999 P 獲得！");else set(data,"points",previous);}
         else if(deleteBackCount==7){JSONObject old=owned();JSONObject next=new JSONObject();Iterator<String> keys=old.keys();while(keys.hasNext()){String k=keys.next();set(next,k,old.optInt(k));}for(Card card:a.cards)set(next,card.id,Math.max(1,count(card)));set(data,"owned",next);if(save())a.toast("全カード入手！");else set(data,"owned",old);clearShortcut();}
     }
-    void forgetCard(Card c){int old=count(c);owned().remove(c.id);if(!save()&&old>0)set(owned(),c.id,old);clearShortcut();}
+    void forgetCard(Card c){int old=count(c);Object oldGrowth=growth().opt(c.id);owned().remove(c.id);growth().remove(c.id);if(!save()){if(old>0)set(owned(),c.id,old);restoreKey(growth(),c.id,oldGrowth);}clearShortcut();}
     void resetMenu(){
         leaveBook();clearShortcut();a.screen("リセット設定");a.label(a.body,"登録画像・アルバム・カード能力は削除しません。",15,a.MUTED);
         a.label(a.body,"所持ポイント "+points()+" P",16,a.GOLD);
         a.button(a.body,"入手リセット（全カード未入手）",()->new AlertDialog.Builder(a).setTitle("入手リセット").setMessage("すべての所持枚数を0に戻します。カード登録・ポイント・戦績は残ります。").setPositiveButton("リセット",(d,w)->{JSONObject old=owned();set(data,"owned",new JSONObject());if(save())a.toast("入手状況をリセットしました");else set(data,"owned",old);resetMenu();}).setNegativeButton("戻る",null).show());
         a.button(a.body,"ポイントリセット（10000 P）",()->new AlertDialog.Builder(a).setTitle("ポイントリセット").setMessage("所持ポイントを初期値の10000 Pに戻します。カードの入手状況は変更しません。").setPositiveButton("リセット",(d,w)->{int old=points();set(data,"points",10000);if(save())a.toast("ポイントをリセットしました");else set(data,"points",old);resetMenu();}).setNegativeButton("戻る",null).show());
         a.button(a.body,"戻る",a::home);
+    }
+    private JSONObject growth(){return data.optJSONObject("growth");}
+    int xp(Card c){JSONObject g=growth().optJSONObject(c.id);return g==null?0:Math.max(0,Math.min(9900,g.optInt("xp")));}
+    int level(Card c){return 1+xp(c)/100;}
+    int breaks(Card c){JSONObject g=growth().optJSONObject(c.id);return g==null?0:Math.max(0,Math.min(10,g.optInt("breaks")));}
+    double growthMultiplier(Card c){return 1+.018*(level(c)-1)+.10*breaks(c);}
+    int towerBest(){return Math.max(0,Math.min(100,data.optInt("towerBest")));}
+    int towerFloor(){return Math.max(1,Math.min(101,data.optInt("towerFloor",1)));}
+    private JSONObject growthValue(int xp,int breaks){JSONObject g=new JSONObject();set(g,"xp",xp);set(g,"breaks",breaks);return g;}
+    private void restoreKey(JSONObject j,String key,Object old){if(old==null)j.remove(key);else set(j,key,old);}
+    boolean limitBreak(Card c){
+        if(count(c)<2||breaks(c)>=10)return false;
+        int old=count(c);Object oldGrowth=growth().opt(c.id);set(owned(),c.id,old-1);
+        set(growth(),c.id,growthValue(xp(c),breaks(c)+1));
+        if(save())return true;set(owned(),c.id,old);restoreKey(growth(),c.id,oldGrowth);return false;
+    }
+    boolean restartTower(){Object old=data.opt("towerFloor");set(data,"towerFloor",1);if(save())return true;restoreKey(data,"towerFloor",old);return false;}
+    boolean battleReward(Card c,int reward,int experience,int clearedFloor){
+        Object oldGrowth=growth().opt(c.id),oldFloor=data.opt("towerFloor"),oldBest=data.opt("towerBest");int oldPoints=points();
+        set(data,"points",(int)Math.min(999999999L,(long)oldPoints+reward));
+        set(growth(),c.id,growthValue(Math.min(9900,xp(c)+experience),breaks(c)));
+        if(clearedFloor>0){set(data,"towerBest",Math.max(towerBest(),clearedFloor));set(data,"towerFloor",Math.min(101,Math.max(towerFloor(),clearedFloor+1)));}
+        if(save())return true;set(data,"points",oldPoints);restoreKey(growth(),c.id,oldGrowth);restoreKey(data,"towerFloor",oldFloor);restoreKey(data,"towerBest",oldBest);return false;
     }
     void win(){set(data,"points",Math.min(999999999,points()+200));save();}
     private JSONObject album(String name){
@@ -70,8 +93,8 @@ final class Gacha {
     private ArrayList<Card> pool(String name){ArrayList<Card> p=new ArrayList<>();for(Card c:a.cards)if(c.series.equals(name))p.add(c);return p;}
     private int collected(String name){int n=0;for(Card c:pool(name))if(count(c)>0)n++;return n;}
     void battleAlbumPicker(){
-        leaveBook();a.screen("CPU対戦 / アルバム選択");
-        a.label(a.body,"使用するカードのアルバムを選択してください。",15,a.WHITE);
+        leaveBook();a.screen(a.battleGame.modeTitle()+" / アルバム選択");
+        a.label(a.body,a.battleGame.training()?"育成するカードのアルバムを選択してください。":"使用するカードのアルバムを選択してください。",15,a.WHITE);
         boolean any=false;
         for(String n:names()){
             int ownedCount=collected(n);if(ownedCount==0)continue;any=true;
@@ -84,7 +107,7 @@ final class Gacha {
             row.setOnClickListener(v->a.openBattleAlbum(n));
         }
         if(!any)a.label(a.body,"先にガチャでカードを入手してください。",15,a.MUTED);
-        a.button(a.body,"ホームへ戻る",a::home);
+        a.button(a.body,"戻る",()->a.battleGame.selectionBack());
     }
     void registeredAlbumPicker(){
         leaveBook();a.screen("登録カード検索・編集 / アルバム選択");
@@ -348,7 +371,8 @@ final class Gacha {
         if(ia==null||io==null)throw new IOException("不正なガチャデータ");
         Iterator<String> keys=ia.keys();while(keys.hasNext()){String n=keys.next();JSONObject v=ia.optJSONObject(n);if(v!=null){if(!albums().has(n))set(albums(),n,v);else if(album(n).optString("albumCover").isEmpty()&&!v.optString("albumCover").isEmpty())set(album(n),"albumCover",v.optString("albumCover"));}}
         for(Card c:a.cards){int n=Math.min(999999,Math.max(0,io.optInt(c.id)));if(n>count(c))set(owned(),c.id,n);}
-        if(empty){set(data,"points",Math.min(999999999,Math.max(0,incoming.optInt("points",10000))));set(data,"seVolume",Math.max(0,Math.min(100,incoming.optInt("seVolume",80))));}
+        JSONObject ig=incoming.optJSONObject("growth");if(ig!=null)for(Card c:a.cards){JSONObject v=ig.optJSONObject(c.id);if(v!=null)set(growth(),c.id,growthValue(Math.max(xp(c),Math.max(0,Math.min(9900,v.optInt("xp")))),Math.max(breaks(c),Math.max(0,Math.min(10,v.optInt("breaks"))))));}
+        if(empty){set(data,"towerFloor",Math.max(1,Math.min(101,incoming.optInt("towerFloor",1))));set(data,"towerBest",Math.max(0,Math.min(100,incoming.optInt("towerBest"))));set(data,"points",Math.min(999999999,Math.max(0,incoming.optInt("points",10000))));set(data,"seVolume",Math.max(0,Math.min(100,incoming.optInt("seVolume",80))));}
         if(data.optString("machine").isEmpty()&&!incoming.optString("machine").isEmpty())set(data,"machine",incoming.optString("machine"));
         for(String key:new String[]{"appBackground","gachaBackground"})if(data.optString(key).isEmpty()&&!incoming.optString(key).isEmpty())set(data,key,incoming.optString(key));
         cache.clear();save();
