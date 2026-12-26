@@ -21,6 +21,11 @@ final class MobileRules {
         if(name.matches(".*(ビームライフル|ビームサーベル|ビームソード|シールド|サポートカード|武器カード|装備カード).*")&&!name.contains("ガンダム"))return OTHER;
         boolean mech=has(name,MECHS)||name.matches(".*(?:RX|MS|MSM|RGM|ZGMF|GAT|ASW|GN|XXXG|OZ|AMX|RMS|YMS)[0-9].*");
         boolean pilot=has(name,PILOTS);
+        if(gundam){
+            for(String shortName:new String[]{"ザク","ジム","グフ","ドム","ジオ","バウ","ネモ","ジン","GM","DOM","GOUF","ZAKU"})if(name.startsWith(shortName)||name.endsWith(shortName)||name.contains(shortName+"II")||name.contains(shortName+"III"))mech=true;
+            if(name.equals("キラ")||name.equals("シン")||name.equals("カイ")||name.equals("アムロレイ")||name.equals("シャアアズナブル"))pilot=true;
+        }
+        if(mech&&pilot&&(name.contains("専用")||name.contains("CUSTOM")))return MECH;
         if(mech&&!pilot)return MECH;if(pilot&&!mech)return PILOT;
         if(mech&&pilot)return OTHER;
         if(gundam){String raw=CardRules.normalize(c.raw==null?"":c.raw).toUpperCase(Locale.ROOT);
@@ -35,7 +40,7 @@ final class MobileRules {
         String x=key(m.name),y=key(p.name);
         return (x.contains("バルバトス")||x.contains("BARBATOS"))&&(y.contains("三日月")||y.contains("MIKAZUKI"))
             ||(x.contains("ストライク")||x.contains("フリーダム")||x.contains("STRIKE")||x.contains("FREEDOM"))&&(y.contains("キラ")||y.contains("KIRAYAMATO"))
-            ||(x.equals("ガンダム")||x.contains("RX78")||x.contains("ガンダムNT1")==false&&x.contains("νガンダム"))&&(y.contains("アムロ")||y.contains("AMURO"))
+            ||(x.equals("ガンダム")||x.contains("RX78")||x.contains("Νガンダム"))&&(y.contains("アムロ")||y.contains("AMURO"))
             ||(x.contains("シャア専用")||x.contains("サザビー")||x.contains("SAZABI"))&&(y.contains("シャア")||y.contains("CHARAZNABLE"))
             ||x.contains("エアリアル")&&y.contains("スレッタ")
             ||x.contains("ユニコーン")&&y.contains("バナージ")
