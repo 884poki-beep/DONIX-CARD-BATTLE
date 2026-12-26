@@ -69,6 +69,23 @@ final class Gacha {
     }
     private ArrayList<Card> pool(String name){ArrayList<Card> p=new ArrayList<>();for(Card c:a.cards)if(c.series.equals(name))p.add(c);return p;}
     private int collected(String name){int n=0;for(Card c:pool(name))if(count(c)>0)n++;return n;}
+    void battleAlbumPicker(){
+        leaveBook();a.screen("CPU対戦 / アルバム選択");
+        a.label(a.body,"使用するカードのアルバムを選択してください。",15,a.WHITE);
+        boolean any=false;
+        for(String n:names()){
+            int ownedCount=collected(n);if(ownedCount==0)continue;any=true;
+            LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(7),a.dp(7),a.dp(7),a.dp(7));row.setBackground(a.bg(a.PANEL,8));
+            row.addView(new AlbumCover(n),new LinearLayout.LayoutParams(a.dp(78),a.dp(104)));
+            LinearLayout col=a.vertical();col.setPadding(a.dp(10),0,0,0);row.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+            a.label(col,n,18,a.WHITE);a.label(col,"使用可能 "+ownedCount+" / "+pool(n).size()+" 種類",14,a.TEAL);
+            TextView arrow=a.text("›",25,a.GOLD);row.addView(arrow,new LinearLayout.LayoutParams(a.dp(24),-2));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,a.dp(4),0,a.dp(4));a.body.addView(row,lp);
+            row.setOnClickListener(v->a.openBattleAlbum(n));
+        }
+        if(!any)a.label(a.body,"先にガチャでカードを入手してください。",15,a.MUTED);
+        a.button(a.body,"ホームへ戻る",a::home);
+    }
     void registeredAlbumPicker(){
         leaveBook();a.screen("登録カード検索・編集 / アルバム選択");
         a.label(a.body,"編集するアルバムを選択してください。",15,a.WHITE);
