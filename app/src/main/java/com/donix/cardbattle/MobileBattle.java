@@ -7,6 +7,12 @@ import android.view.*;
 import android.widget.*;
 import android.text.*;
 import android.util.LruCache;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.*;
 import org.json.*;
 import com.donix.cardbattle.CardRules.Card;
@@ -21,14 +27,19 @@ final class MobileBattle {
     final LruCache<String,Bitmap> art=new LruCache<String,Bitmap>(12*1024*1024){
         @Override protected int sizeOf(String k,Bitmap b){return b.getByteCount();}
     };
+    final ExecutorService thumbnails=Executors.newSingleThreadExecutor();
+    final Handler main=new Handler(Looper.getMainLooper());
+    final HashSet<String> pendingArt=new HashSet<>(),missingArt=new HashSet<>();
+    volatile int imageGeneration=0;
     String scope=null,log="",special="";int stage=0,turn,selected,target,animationToken;
-    boolean busy,finished,won;Hangar field;LinearLayout actions;TextView logView;BattleGame.TimingGauge gauge;ValueAnimator animation;
+    boolean busy,finished,won;Hangar field;LinearLayout actions;TextView logView,battleTitle;BattleGame.TimingGauge gauge;ValueAnimator animation;
     MobileBattle(MainActivity a){this.a=a;}
     String scopeLabel(){return scope==null?"全アルバム":scope;}
     boolean inScope(Card c){return scope==null||scope.equals(c.series);}
     boolean owned(Card c){return c!=null&&a.cards.contains(c)&&a.gacha.count(c)>0;}
-    void cancel(){animationToken++;busy=false;if(gauge!=null)gauge.running=false;gauge=null;if(animation!=null){animation.removeAllListeners();animation.cancel();animation=null;}stage=0;field=null;art.evictAll();}
-    void screen(String title){a.screen("MOBILE BATTLE / "+title);a.root.setBackgroundColor(0xff10191e);}
+    void cancel(){animationToken++;imageGeneration++;pendingArt.clear();missingArt.clear();busy=false;if(gauge!=null)gauge.running=false;gauge=null;if(animation!=null){animation.removeAllListeners();animation.cancel();animation=null;}stage=0;field=null;actions=null;logView=null;battleTitle=null;Arrays.fill(allies,null);Arrays.fill(enemies,null);art.evictAll();}
+    void destroyResources(){cancel();thumbnails.shutdownNow();}
+    void screen(String title){a.screen("MOBILE BATTLE / "+title,false);a.root.setBackgroundColor(0xff10191e);}
     void menu(){
         cancel();a.battleGame.cancel();a.gacha.leaveBook();stage=1;screen("アルバム選択");
         a.label(a.body,"機体とパイロットを組み合わせる最大5対5の部隊戦",17,CYAN);
@@ -53,6 +64,7 @@ final class MobileBattle {
     void formation(){
         busy=false;stage=2;sanitize();screen("編成 / "+scopeLabel());
         a.label(a.body,"上段：機体　下段：パイロット　同じ列で搭乗",14,CYAN);
+        for(int i=0;i<SLOTS;i++){requestArt(mechs[i]);requestArt(pilots[i]);}
         field=new Hangar(false);a.body.addView(field,new LinearLayout.LayoutParams(-1,a.dp(250)));
         int count=0;for(Card m:mechs)if(m!=null)count++;
         a.label(a.body,"出撃可能 "+count+" / 5 組　タップしてカードを選択",16,a.GOLD);
@@ -75,7 +87,43 @@ final class MobileBattle {
         for(int i=0;i<SLOTS&&!p.isEmpty();i++)if(mechs[i]!=null&&pilots[i]==null)pilots[i]=p.remove(0);
         saveFormation();formation();
     }
-    Bitmap image(Card c){if(c==null)return null;String k=c.id+":"+c.viewRotation;Bitmap b=art.get(k);if(b==null){b=a.viewingBitmap(c,180,180);if(b!=null)art.put(k,b);}return b;}
+    String artKey(Card c){return c.id+":"+c.viewRotation;}
+    Bitmap cachedImage(Card c){return c==null?null:art.get(artKey(c));}
+    static Bitmap loadThumbnail(String path,int angle){
+        try{
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(path,o);
+            if(o.outWidth<1||o.outHeight<1)return null;
+            o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/(o.inSampleSize*2)>=240)o.inSampleSize*=2;
+            o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.ARGB_8888;
+            Bitmap b=BitmapFactory.decodeFile(path,o);if(b==null)return null;
+            float k=Math.min(1f,320f/Math.max(b.getWidth(),b.getHeight()));
+            if(k<1)b=Bitmap.createScaledBitmap(b,Math.max(1,Math.round(b.getWidth()*k)),Math.max(1,Math.round(b.getHeight()*k)),true);
+            b=CardImage.trim(b);
+            if(angle%360!=0){Matrix matrix=new Matrix();matrix.postRotate(angle);b=Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),matrix,true);}
+            return b;
+        }catch(RuntimeException e){return null;}
+    }
+    // The picker may use a small synchronous thumbnail, but no disk I/O occurs on the battle canvas.
+    Bitmap image(Card c){if(c==null)return null;Bitmap b=cachedImage(c);if(b==null){b=loadThumbnail(new File(a.store,c.id+".jpg").getPath(),c.viewRotation);if(b!=null)art.put(artKey(c),b);}return b;}
+    void requestArt(Card c){
+        if(c==null)return;String key=artKey(c);
+        if(art.get(key)!=null||missingArt.contains(key)||!pendingArt.add(key))return;
+        final int generation=imageGeneration,rotation=c.viewRotation;final String path=new File(a.store,c.id+".jpg").getPath();
+        if(thumbnails.isShutdown()){pendingArt.remove(key);return;}
+        thumbnails.execute(()->{
+            if(generation!=imageGeneration)return;
+            Bitmap result=loadThumbnail(path,rotation);
+            main.post(()->{
+                if(generation!=imageGeneration)return;
+                pendingArt.remove(key);if(result==null){missingArt.add(key);return;}art.put(key,result);
+                for(Unit[] team:new Unit[][]{allies,enemies})for(Unit u:team)if(u!=null){
+                    if(artKey(u.mech).equals(key))u.mArt=result;
+                    if(u.pilot!=null&&artKey(u.pilot).equals(key))u.pArt=result;
+                }
+                if(field!=null)field.invalidate();
+            });
+        });
+    }
     void chooseCard(int index,int kind){
         Card[] group=kind==MobileRules.MECH?mechs:pilots;ArrayList<Card> list=candidates(kind,true,true);
         list.removeIf(c->{for(int j=0;j<SLOTS;j++)if(j!=index&&group[j]!=null&&group[j].id.equals(c.id))return true;return false;});
@@ -105,9 +153,9 @@ final class MobileBattle {
         });
     }
     final class Unit{
-        final Card mech,pilot;final Bitmap mArt,pArt;final int max,attack;final double bonus;final boolean affinity;
+        final Card mech,pilot;Bitmap mArt,pArt;final int max,attack;final double bonus;final boolean affinity;
         int hp,energy;boolean burned;
-        Unit(Card m,Card p){mech=m;pilot=p;mArt=image(m);pArt=image(p);affinity=MobileRules.affinity(m,p);bonus=p==null?0:Math.min(.25,.05+(a.gacha.level(p)-1)*.002+(.005*a.gacha.breaks(p))+(affinity?.06:0));
+        Unit(Card m,Card p){mech=m;pilot=p;mArt=cachedImage(m);pArt=cachedImage(p);requestArt(m);requestArt(p);affinity=MobileRules.affinity(m,p);bonus=p==null?0:Math.min(.25,.05+(a.gacha.level(p)-1)*.002+(.005*a.gacha.breaks(p))+(affinity?.06:0));
             max=Math.max(1,(int)Math.round(a.gacha.battleHp(m)*(p==null?.85:1+bonus*.5)));hp=max;attack=Math.max(1,(int)Math.round(a.gacha.battleAttack(m)*(p==null?.8:1+bonus)));}
         boolean alive(){return hp>0;}
     }
@@ -124,18 +172,28 @@ final class MobileBattle {
         Arrays.fill(allies,null);Arrays.fill(enemies,null);
         for(int i=0;i<SLOTS;i++)if(mechs[i]!=null)allies[i]=new Unit(mechs[i],pilots[i]);
         for(int i=0;i<size;i++)enemies[i]=new Unit(enemyMechs.get(i%enemyMechs.size()),enemyPilots.isEmpty()?null:enemyPilots.get(i%enemyPilots.size()));
-        stage=3;turn=1;selected=first(alies());target=first(enemies);busy=false;finished=false;won=false;special="";log="SYSTEM：敵部隊を捕捉！　出撃開始！";battle();
+        field=null;stage=3;turn=1;selected=first(alies());target=first(enemies);busy=false;finished=false;won=false;special="";log="SYSTEM：敵部隊を捕捉！　出撃開始！";battle();
     }
     Unit[] alies(){return allies;}
     int first(Unit[] units){for(int i=0;i<SLOTS;i++)if(units[i]!=null&&units[i].alive())return i;return -1;}
     boolean valid(Unit[] units,int i){return i>=0&&i<SLOTS&&units[i]!=null&&units[i].alive();}
     int randomAlive(Unit[] units){ArrayList<Integer> x=new ArrayList<>();for(int i=0;i<SLOTS;i++)if(valid(units,i))x.add(i);return x.isEmpty()?-1:x.get(a.random.nextInt(x.size()));}
     void battle(){
-        stage=3;screen("TURN "+turn+" / "+(finished?(won?"VICTORY":"RESULT"):"COMBAT"));
-        field=new Hangar(true);a.body.addView(field,new LinearLayout.LayoutParams(-1,a.dp(415)));
-        logView=a.text(log,14,a.WHITE);logView.setBackground(a.bg(STEEL,6));a.body.addView(logView);
-        actions=a.vertical();a.body.addView(actions);if(finished){a.button(actions,"ランダム部隊と再戦",this::start);a.button(actions,"編成に戻る",this::formation);a.button(actions,"ホーム",a::home);return;}
-        if(!valid(allies,selected))selected=first(allies);if(!valid(enemies,target))target=first(enemies);controls();
+        stage=3;
+        if(!valid(allies,selected))selected=first(allies);if(!valid(enemies,target))target=first(enemies);
+        String title="TURN "+turn+" / "+(finished?(won?"VICTORY":"RESULT"):"COMBAT");
+        // Keep the same arena, root and bitmap textures for the entire match.
+        // Rebuilding a full Activity view each turn can create severe GC / render stalls.
+        if(field==null||!field.battle||!field.isAttachedToWindow()){
+            screen(title);battleTitle=(TextView)a.root.getChildAt(1);
+            field=new Hangar(true);a.body.addView(field,new LinearLayout.LayoutParams(-1,a.dp(415)));
+            logView=a.text(log,14,a.WHITE);logView.setBackground(a.bg(STEEL,6));a.body.addView(logView);
+            actions=a.vertical();a.body.addView(actions);
+        }else{
+            battleTitle.setText("MOBILE BATTLE / "+title);logView.setText(log);field.style=0;field.invalidate();
+        }
+        if(finished){actions.removeAllViews();a.button(actions,"ランダム部隊と再戦",this::start);a.button(actions,"編成に戻る",this::formation);a.button(actions,"ホーム",a::home);return;}
+        controls();
     }
     void controls(){
         if(finished||!valid(allies,selected)||!valid(enemies,target))return;actions.removeAllViews();Unit u=allies[selected],e=enemies[target];
@@ -162,7 +220,7 @@ final class MobileBattle {
     }
     int dmg(double x){return Math.max(0,(int)Math.round(x));}
     void resolve(int type,int score){
-        if(!busy||finished)return;final int pi=selected,ei=target;Unit p=allies[pi],e=enemies[ei];double q=score/100.0;
+        if(!busy||finished)return;gauge=null;final int pi=selected,ei=target;Unit p=allies[pi],e=enemies[ei];double q=score/100.0;
         actions.removeAllViews();a.label(actions,"STOP "+score+"%"+(score>=95?"  PERFECT！":""),21,a.GOLD);
         double guard=0,dodge=0;int hit=0;log=(p.pilot==null?p.mech.name:p.pilot.name)+"："+line(type)+"\n"+action(type)+" "+score+"%";
         if(type==GUARD){guard=Math.min(.95,.10+.80*q+p.bonus*.25);p.energy=Math.min(100,p.energy+25);log+=" / 防御率 "+Math.round(guard*100)+"%";}
@@ -194,9 +252,9 @@ final class MobileBattle {
         battle();
     }
     void animate(int style,boolean enemySide,int source,int dest,int damage,String name,int duration,Runnable done){
-        final Hangar view=field;final int token=++animationToken;view.style=style;view.enemySide=enemySide;view.src=source;view.dst=dest;view.damage=damage;view.move=name;view.progress=0;
-        animation=ValueAnimator.ofFloat(0,1);animation.setDuration(duration);animation.addUpdateListener(v->{view.progress=(Float)v.getAnimatedValue();view.invalidate();});
-        animation.addListener(new AnimatorListenerAdapter(){boolean cancelled;@Override public void onAnimationCancel(Animator a){cancelled=true;}@Override public void onAnimationEnd(Animator a){if(!cancelled&&stage==3&&animationToken==token&&view.isAttachedToWindow()){view.style=0;view.invalidate();done.run();}}});animation.start();
+        final Hangar view=field;final int token=++animationToken;view.style=style;view.enemySide=enemySide;view.src=source;view.dst=dest;view.damage=damage;view.move=name;view.slash=name.matches(".*(ソード|斬|剣|スラッシュ).*");view.melee=name.matches(".*(パンチ|キック|突進|体当たり|通常攻撃).*");view.progress=0;view.invalidate();
+        animation=ValueAnimator.ofFloat(0,1);animation.setDuration(duration);final long[] lastFrame={0};animation.addUpdateListener(v->{view.progress=(Float)v.getAnimatedValue();long now=SystemClock.uptimeMillis();if(now-lastFrame[0]>=33||view.progress>=1f){lastFrame[0]=now;view.invalidate();}});
+        animation.addListener(new AnimatorListenerAdapter(){boolean cancelled;@Override public void onAnimationCancel(Animator a){cancelled=true;}@Override public void onAnimationEnd(Animator a){if(!cancelled&&stage==3&&animationToken==token&&view.isAttachedToWindow()){view.style=0;view.invalidate();animation=null;view.post(()->{if(stage==3&&animationToken==token&&view.isAttachedToWindow())done.run();});}}});animation.start();
     }
     boolean back(){
         if(stage==0)return false;
@@ -208,8 +266,10 @@ final class MobileBattle {
     }
     final class Hangar extends View{
         final boolean battle;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);final float[] seeds=new float[100];
-        float scale,left,top,progress;int style,src,dst,damage;boolean enemySide;String move="";
-        Hangar(boolean battle){super(a);this.battle=battle;Random r=new Random(72);for(int i=0;i<seeds.length;i++)seeds[i]=r.nextFloat();setContentDescription(battle?"敵部隊と味方部隊。タップで対象を選択":"機体とパイロットの5列編成。タップでカード選択");}
+        float scale,left,top,progress;int style,src,dst,damage;boolean enemySide,slash,melee;String move="";
+        final String[] slotNumbers={"01","02","03","04","05"};
+        final LinearGradient backdrop;
+        Hangar(boolean battle){super(a);this.battle=battle;backdrop=new LinearGradient(0,0,500,battle?450:220,new int[]{0xff101d25,0xff344951,0xff10191e},null,Shader.TileMode.CLAMP);Random r=new Random(72);for(int i=0;i<seeds.length;i++)seeds[i]=r.nextFloat();setContentDescription(battle?"敵部隊と味方部隊。タップで対象を選択":"機体とパイロットの5列編成。タップでカード選択");}
         void rect(Canvas c,RectF r,int color,float radius){p.setShader(null);p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawRoundRect(r,radius,radius,p);}
         void stroke(Canvas c,RectF r,int color,float width,float radius){p.setShader(null);p.setColor(color);p.setStrokeWidth(width);p.setStyle(Paint.Style.STROKE);c.drawRoundRect(r,radius,radius,p);p.setStyle(Paint.Style.FILL);}
         void line(Canvas c,float x,float y,float xx,float yy,int color,float w){p.setShader(null);p.setColor(color);p.setStrokeWidth(w);c.drawLine(x,y,xx,yy,p);}
@@ -225,7 +285,7 @@ final class MobileBattle {
         void board(Canvas c,float y,boolean enemy){
             int accent=enemy?RED:CYAN;rect(c,new RectF(2,y,498,y+213),0xff202e34,8);
             text(c,enemy?"ENEMY SQUADRON":"PLAYER HANGAR",250,y+15,12,accent);
-            for(int i=0;i<SLOTS;i++){Unit u=battle?(enemy?enemies[i]:allies[i]):null;Card m=battle?(u==null?null:u.mech):mechs[i],pilot=battle?(u==null?null:u.pilot):pilots[i];Bitmap mb=battle?(u==null?null:u.mArt):image(m),pb=battle?(u==null?null:u.pArt):image(pilot);boolean chosen=battle&&i==(enemy?target:selected)&&!finished&&u!=null&&u.alive();
+            for(int i=0;i<SLOTS;i++){Unit u=battle?(enemy?enemies[i]:allies[i]):null;Card m=battle?(u==null?null:u.mech):mechs[i],pilot=battle?(u==null?null:u.pilot):pilots[i];Bitmap mb=battle?(u==null?null:u.mArt):cachedImage(m),pb=battle?(u==null?null:u.pArt):cachedImage(pilot);boolean chosen=battle&&i==(enemy?target:selected)&&!finished&&u!=null&&u.alive();
                 RectF mr=slot(i,y,false),pr=slot(i,y,true);frame(c,mr,accent,chosen);frame(c,pr,accent,chosen);RectF mi=new RectF(mr);mi.inset(6,5);RectF pi=new RectF(pr);pi.inset(6,5);
                 boolean burning=style==5&&battle&&enemy==enemySide&&src==i;boolean dead=u!=null&&u.burned;
                 if(m!=null&&!dead){if(burning){c.save();c.clipRect(mi.left,mi.top,mi.right,mi.top+mi.height()*(1-progress));fit(c,mb,mi,255);c.restore();float edge=mi.top+mi.height()*(1-progress);for(int k=0;k<35;k++){float x=mi.left+seeds[k]*mi.width(),fy=edge+(seeds[k+1]-.5f)*22-progress*16;dot(c,x,fy,3+seeds[k+2]*7,0xccff5720);dot(c,x,fy-3,2+seeds[k+3]*3,0xddffe16d);}}else fit(c,mb,mi,255);}
@@ -234,12 +294,12 @@ final class MobileBattle {
                 if(!battle&&MobileRules.affinity(m,pilot))text(c,"LINK +",mr.centerX(),mr.top+11,9,0xffffdc7d);
                 if(battle&&u!=null){RectF hp=new RectF(mr.left+5,mr.bottom-7,mr.right-5,mr.bottom-3);rect(c,hp,0xff3b292d,1);rect(c,new RectF(hp.left,hp.top,hp.left+hp.width()*u.hp/(float)u.max,hp.bottom),accent,1);text(c,u.hp+"/"+u.max,mr.centerX(),mr.bottom-10,8,Color.WHITE);if(u.burned)text(c,"退避",pr.centerX(),pr.centerY(),12,0xfff4d79a);}
                 else if(m!=null)text(c,"Lv."+a.gacha.level(m),mr.centerX(),mr.bottom-6,9,Color.WHITE);
-                text(c,String.format(Locale.ROOT,"%02d",i+1),mr.centerX(),y+209,9,chosen?accent:0xff95a4a8);
+                text(c,slotNumbers[i],mr.centerX(),y+209,9,chosen?accent:0xff95a4a8);
             }
         }
         @Override protected void onDraw(Canvas c){
             super.onDraw(c);float h=battle?450:220;scale=Math.min(getWidth()/500f,getHeight()/h);if(scale<=0)return;left=(getWidth()-500*scale)/2;top=(getHeight()-h*scale)/2;c.save();c.translate(left,top);c.scale(scale,scale);
-            p.setShader(new LinearGradient(0,0,500,h,new int[]{0xff101d25,0xff344951,0xff10191e},null,Shader.TileMode.CLAMP));p.setColor(Color.WHITE);c.drawRect(0,0,500,h,p);p.setShader(null);
+            p.setShader(backdrop);p.setColor(Color.WHITE);c.drawRect(0,0,500,h,p);p.setShader(null);
             if(battle){board(c,2,true);board(c,235,false);text(c,"VS  /  TURN "+turn,250,228,12,0xffd9b671);if(style!=0)effects(c);}else board(c,3,false);
             c.restore();
         }
@@ -249,7 +309,7 @@ final class MobileBattle {
             RectF s=slot(src,sy,false),d=slot(dst,dy,false);Unit u=(enemySide?enemies:allies)[src];
             if(style==2||style==3){RectF r=style==3&&enemySide?d:s;float radius=20+progress*26;p.setShader(null);p.setColor(style==2?0xff68bfff:CYAN);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);c.drawCircle(r.centerX(),r.centerY(),radius,p);p.setStyle(Paint.Style.FILL);text(c,style==2?"GUARD":"DODGE",250,228,18,CYAN);return;}
             float q=Math.min(1,progress*2.6f),x=s.centerX()+(d.centerX()-s.centerX())*q,y=s.centerY()+(d.centerY()-s.centerY())*q;int alpha=(int)(255*(1-progress*.6f));
-            boolean slash=move.matches(".*(ソード|斬|剣|スラッシュ).*"),melee=move.matches(".*(パンチ|キック|突進|体当たり|通常攻撃).*");
+            
             if(slash){line(c,d.centerX()-40,d.centerY()+32,d.centerX()+40,d.centerY()-35,(alpha<<24)|0x74ffde,style==4?16:8);line(c,d.centerX()-40,d.centerY()+32,d.centerX()+40,d.centerY()-35,Color.WHITE,3);}
             else if(melee){dot(c,x,y,style==4?20:11,0xdfffbb50);line(c,s.centerX(),s.centerY(),x,y,0xaaffcb66,4);}
             else{line(c,s.centerX(),s.centerY(),x,y,(alpha<<24)|(style==4?0xff6b2c:0x49dbff),style==4?18:8);line(c,s.centerX(),s.centerY(),x,y,Color.WHITE,3);}
