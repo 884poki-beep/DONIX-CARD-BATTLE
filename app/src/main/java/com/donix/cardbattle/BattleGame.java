@@ -15,7 +15,7 @@ final class BattleGame {
     static final int ATTACK=1,SKILL=2,GUARD=3,DODGE=4,SPECIAL=5;
     final MainActivity a;
     int mode=CPU, floor, turn, playerHp,enemyHp,playerMax,enemyMax,energy,lastStun;
-    Card player,enemy; Bitmap playerArt,enemyArt; String visualMove="";
+    Card player,enemy; Bitmap playerArt,enemyArt; String visualMove="", selectedSpecial="";
     boolean active,busy,finished,won;
     String log="";
     Arena arena; TimingGauge gauge; TextView info,charge;
@@ -51,9 +51,10 @@ final class BattleGame {
         a.label(a.body,"Lv."+lv+" / 100   限界突破 "+limit+" / 10",22,a.GOLD);
         a.label(a.body,lv==100?"経験値 MAX":"次のレベルまで "+(100-xp%100)+" XP",15,a.TEAL);
         ProgressBar bar=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(100);bar.setProgress(lv==100?100:xp%100);a.body.addView(bar);
-        a.label(a.body,"HP "+c.hp+" → "+scaled(c.hp,a.gacha.growthMultiplier(c))+"\n攻撃力 "+c.attack1+" → "+scaled(c.attack1,a.gacha.growthMultiplier(c))+"\n所持 "+a.gacha.count(c)+" 枚",17,a.WHITE);
+        a.label(a.body,"HP "+a.gacha.battleHp(c)+"\n攻撃力 "+a.gacha.battleAttack(c)+"\n所持 "+a.gacha.count(c)+" 枚",17,a.WHITE);
+        ArrayList<String> learned=GrowthRules.learned(c,lv);a.label(a.body,"習得済み必殺技 "+learned.size()+" / 20",18,a.GOLD);for(int i=0;i<learned.size();i++)a.label(a.body,"Lv."+((i+1)*5)+"  "+learned.get(i),15,a.TEAL);if(lv<100)a.label(a.body,"次の必殺技：Lv."+((lv/5+1)*5),14,a.MUTED);
         Button upgrade=a.button(a.body,"重複カード1枚で限界突破（能力+10%）",()->new AlertDialog.Builder(a).setTitle("限界突破").setMessage("重複カードを1枚消費します。最後の1枚は残ります。").setPositiveButton("強化",(d,w)->{if(a.gacha.limitBreak(c))a.toast("限界突破成功！");else a.toast("強化できませんでした");trainingCard(c);}).setNegativeButton("戻る",null).show());
-        upgrade.setEnabled(a.gacha.count(c)>=2&&limit<10);
+        upgrade.setEnabled(a.gacha.count(c)>=2&&limit<10&&lv>=5);if(lv<5)a.label(a.body,"限界突破はLv.5から可能です。",14,a.MUTED);
         a.button(a.body,"このカードでCPU対戦",()->{mode=CPU;a.randomBattle(c);});
         a.button(a.body,"カード選択へ戻る",()->a.showBattleCards());
         a.button(a.body,"ホーム",a::home);
@@ -64,24 +65,18 @@ final class BattleGame {
         floor=mode==TOWER?a.gacha.towerFloor():0;
         if(floor>100){towerMenu();return;}
         player=p;enemy=e;playerArt=a.cardBitmap(p,a.dp(140),a.dp(195));enemyArt=a.cardBitmap(e,a.dp(140),a.dp(195));active=true;finished=false;won=false;busy=false;turn=1;energy=0;lastStun=-10;
-        playerMax=Math.max(1,scaled(p.hp,a.gacha.growthMultiplier(p)));
-        // Preserve the card's own HP; in tower mode normalize extreme series differences.
-        if(mode==TOWER){
-            int base=Math.max(1,Math.max(scaled(p.hp,.70),Math.min(scaled(p.hp,1.50),e.hp)));
-            enemyMax=Math.max(1,scaled(base,towerScale()));
-        }else enemyMax=Math.max(1,e.hp);
+        selectedSpecial="";playerMax=a.gacha.battleHp(p);
+        enemyMax=mode==TOWER?Math.max(1,scaled(GrowthRules.BASE_HP,towerScale())):a.gacha.battleHp(e);
         playerHp=playerMax;enemyHp=enemyMax;
         log=(floor>0&&floor%10==0?"BOSS BATTLE！":"BATTLE START！")+"  "+e.name+" が出現！";
         render();
     }
     double towerScale(){return 1+floor*.014+(floor%10==0?.35:0);}
-    int attackBase(Card c,int type){
-        int value=type==SKILL?c.attack2:c.attack1;
-        if(type==SPECIAL)value=Math.max(1,Math.max(c.attack1,c.attack2));
-        if(c==player)return scaled(value,a.gacha.growthMultiplier(c));
-        if(mode!=TOWER)return value;
-        int anchor=Math.max(1,Math.max(player.attack1,player.attack2));
-        return scaled(Math.max(1,Math.max(scaled(anchor,.45),Math.min(scaled(anchor,1.25),value))),towerScale());
+    int attackBase(Card c,int type){return c==player||mode!=TOWER?a.gacha.battleAttack(c):scaled(GrowthRules.BASE_ATTACK,towerScale());}
+    void chooseSpecial(){
+        if(!active||finished||busy||energy<100)return;
+        ArrayList<String> learned=GrowthRules.learned(player,a.gacha.level(player));if(learned.isEmpty()){a.toast("Lv.5で最初の必殺技を習得します");return;}
+        new AlertDialog.Builder(a).setTitle("必殺技を選択").setItems(learned.toArray(new String[0]),(d,w)->{selectedSpecial=learned.get(w);beginGauge(SPECIAL);}).setNegativeButton("戻る",null).show();
     }
     void render(){
         if(!active)return;
@@ -101,16 +96,15 @@ final class BattleGame {
             a.button(actions,"ホーム",a::home);return;
         }
         LinearLayout r1=new LinearLayout(a);actions.addView(r1);
-        actionButton(r1,player.move1+" / 攻撃",ATTACK,true);
-        actionButton(r1,player.move2.isEmpty()?"技2なし":player.move2,SKILL,!player.move2.isEmpty());
+        actionButton(r1,"通常攻撃",ATTACK,true);
         LinearLayout r2=new LinearLayout(a);actions.addView(r2);actionButton(r2,"防御",GUARD,true);actionButton(r2,"回避",DODGE,true);
-        Button special=a.button(actions,"必殺技  "+energy+"%",()->beginGauge(SPECIAL));special.setEnabled(energy>=100);
+        boolean unlocked=a.gacha.level(player)>=5;Button special=a.button(actions,unlocked?"必殺技  "+energy+"%":"必殺技（Lv.5で習得）",this::chooseSpecial);special.setEnabled(unlocked&&energy>=100);
         a.button(actions,"対戦を終了",this::back);
     }
     void actionButton(LinearLayout row,String name,int type,boolean enabled){
         Button b=new Button(a);b.setAllCaps(false);b.setText(name);b.setTextColor(a.WHITE);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(a.PANEL));row.addView(b,new LinearLayout.LayoutParams(0,a.dp(51),1));b.setEnabled(enabled);b.setOnClickListener(v->beginGauge(type));
     }
-    String actionName(int type){return type==ATTACK?player.move1:type==SKILL?player.move2:type==GUARD?"防御":type==DODGE?"回避":"必殺技";}
+    String actionName(int type){return type==ATTACK?"通常攻撃":type==GUARD?"防御":type==DODGE?"回避":selectedSpecial.isEmpty()?"必殺技":selectedSpecial;}
     void beginGauge(int type){
         if(!active||finished||busy||(type==SPECIAL&&energy<100))return;
         busy=true;actions.removeAllViews();
@@ -130,16 +124,9 @@ final class BattleGame {
         else if(type==DODGE){double chance=score>=95?1:.05+.90*quality;evaded=a.random.nextDouble()<chance;energy=Math.min(100,energy+20);log+=" / 回避率 "+Math.round(chance*100)+"%";}
         else{
             double factor=type==SPECIAL?1.2+1.8*quality:.5+quality;
-            inflicted=CardRules.damage(scaled(attackBase(player,type),factor),player.attribute,enemy.attribute,false);
+            inflicted=scaled(attackBase(player,type),factor);
             enemyHp=Math.max(0,enemyHp-inflicted);log+=" / "+inflicted+" ダメージ";
             if(type==SPECIAL)energy=0;else energy=Math.min(100,energy+30+(score>=95?10:0));
-            if(type==SKILL){
-                switch(player.effect){
-                    case "行動不能":if(turn-lastStun>=3){skip=true;lastStun=turn;log+=" / 行動不能";}else log+=" / 効果クールダウン";break;
-                    case "回復":int heal=Math.max(1,scaled(playerMax,.10+.20*quality));playerHp=Math.min(playerMax,playerHp+heal);log+=" / HP回復";break;
-                    case "防御":reduction=.10+.65*quality;break;
-                }
-            }
         }
         final boolean avoided=evaded;final double defense=reduction;final boolean blocked=skip;
         final int style=type==SPECIAL?4:type==GUARD?2:type==DODGE?3:1;
@@ -148,13 +135,13 @@ final class BattleGame {
         animate(style,false,hit,score,type==SPECIAL?900:550,()->{
             if(enemyHp<=0){complete(true);return;}
             if(blocked){nextTurn();return;}
-            boolean second=!enemy.move2.isEmpty()&&enemy.attack2>0&&a.random.nextInt(4)==0;
-            int incoming=CardRules.damage(scaled(attackBase(enemy,second?SKILL:ATTACK),.75+a.random.nextDouble()*.45),enemy.attribute,player.attribute,false);
+            ArrayList<String> enemySkills=GrowthRules.learned(enemy,mode==TOWER?Math.min(100,floor):a.gacha.level(enemy));boolean second=!enemySkills.isEmpty()&&turn%4==0&&a.random.nextBoolean();String cpuMove=second?enemySkills.get(a.random.nextInt(enemySkills.size())):"通常攻撃";
+            int incoming=scaled(attackBase(enemy,ATTACK),(.75+a.random.nextDouble()*.45)*(second?1.6:1));
             int damage=avoided?0:scaled(incoming,1-defense);
             playerHp=Math.max(0,playerHp-damage);
-            log+="\nCPU："+(second?enemy.move2:enemy.move1)+" / "+(avoided?"回避成功！":damage+" ダメージ");
-            visualMove=second?enemy.move2:enemy.move1;info.setText(log);
-            animate(avoided?3:1,true,damage,50,560,()->{if(playerHp<=0)complete(false);else nextTurn();});
+            log+="\nCPU："+cpuMove+" / "+(avoided?"回避成功！":damage+" ダメージ");
+            visualMove=cpuMove;info.setText(log);
+            animate(avoided?3:second?4:1,true,damage,50,second?900:560,()->{if(playerHp<=0)complete(false);else nextTurn();});
         });
     }
     void nextTurn(){if(turn>=60){finished=true;won=false;busy=false;log+="\n60ターン終了 / 引き分け";render();return;}turn++;busy=false;render();}
@@ -166,7 +153,7 @@ final class BattleGame {
             if(a.gacha.battleReward(player,reward,xp,floor)){
                 player.wins++;if(!a.save())player.wins--;
                 log+="\nWIN！ "+reward+" P / "+xp+" XP"+(a.gacha.level(player)>oldLv?" / LEVEL UP！":"");
-                if(floor==100)log+=" / 100階制覇！";
+                int newLv=a.gacha.level(player);ArrayList<String> learned=GrowthRules.learned(player,newLv);for(int i=oldLv/5;i<learned.size();i++)log+="\n必殺技習得！ "+learned.get(i);if(floor==100)log+=" / 100階制覇！";
             }else log+="\nWIN！ 報酬保存に失敗しました";
         }else log+="\nLOSE… "+(mode==TOWER?"進行階は維持されます":"");
         info.setText(log);
