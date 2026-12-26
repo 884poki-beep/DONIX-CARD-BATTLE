@@ -24,6 +24,7 @@ final class Gacha {
         this.a=a;file=new AtomicFile(new File(a.store,"gacha.json"));
         try(FileInputStream in=file.openRead()){data=new JSONObject(new String(a.read(in,64L*1024*1024),"UTF-8"));}catch(FileNotFoundException ignored){}catch(Exception e){a.toast("ガチャデータを読み込めません");}
         initialize();
+        finishAlbumRename();
     }
     private void initialize(){
         try{if(data.optJSONObject("albums")==null)data.put("albums",new JSONObject());
@@ -151,8 +152,50 @@ final class Gacha {
         ArrayList<String> names=names();if(names.isEmpty()){a.toast("アルバム名を直接入力できます");return;}
         new AlertDialog.Builder(a).setTitle("収録アルバムを選択").setItems(names.toArray(new String[0]),(d,w)->series.setText(names.get(w))).setNegativeButton("取消",null).show();
     }
+    // A small journal makes renaming recoverable across the two atomic JSON files.
+    private boolean finishAlbumRename(){
+        JSONObject pending=data.optJSONObject("pendingAlbumRename");if(pending==null)return true;
+        String from=pending.optString("from"),to=pending.optString("to");
+        if(from.isEmpty()||to.isEmpty()||from.equals(to)){data.remove("pendingAlbumRename");return save();}
+        boolean changed=false;
+        for(Card c:a.cards)if(from.equals(c.series)){c.series=to;changed=true;}
+        if(changed&&!a.save())return false;
+        // Save even when there are no matching cards: a previous failed collection
+        // write may already have updated the in-memory names.
+        if(!changed&&!a.save())return false;
+        data.remove("pendingAlbumRename");
+        if(!save()){set(data,"pendingAlbumRename",pending);return false;}
+        return true;
+    }
+    void renameAlbum(String oldName){
+        if(!finishAlbumRename()){a.toast("前回の名前変更を保存できません。空き容量を確認してください");return;}
+        EditText input=new EditText(a);input.setSingleLine(true);input.setText(oldName);input.selectAll();
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("アルバム名を変更").setMessage("カード・表紙画像・価格・所持枚数・育成記録を引き継ぎます。").setView(input)
+            .setPositiveButton("変更",null).setNegativeButton("戻る",null).create();
+        dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String newName=input.getText().toString().trim();
+            if(newName.equals(oldName)){dialog.dismiss();return;}
+            if(newName.isEmpty()||newName.length()>80){input.setError("1〜80文字で入力してください");return;}
+            if(names().contains(newName)){input.setError("同じ名前のアルバムが存在します");return;}
+            Object oldSettings=albums().opt(oldName);
+            JSONObject settings=oldSettings instanceof JSONObject?(JSONObject)oldSettings:new JSONObject();
+            if(!settings.has("price"))set(settings,"price",200);
+            JSONObject pending=new JSONObject();set(pending,"from",oldName);set(pending,"to",newName);
+            set(albums(),newName,settings);albums().remove(oldName);set(data,"pendingAlbumRename",pending);
+            if(!save()){albums().remove(newName);restoreKey(albums(),oldName,oldSettings);data.remove("pendingAlbumRename");return;}
+            boolean complete=finishAlbumRename();
+            if(oldName.equals(current))current=newName;
+            if(oldName.equals(lastMachine))lastMachine=newName;
+            if(oldName.equals(pendingCover))pendingCover=newName;
+            cache.clear();dialog.dismiss();
+            a.toast(complete?"アルバム名を変更しました":"名前変更の保存が未完了です。次回起動時に再試行します");
+            details(newName,true);
+        }));
+        dialog.show();
+    }
     void details(String n,boolean edit){
         readingBook=false;current=n;if(!edit){closedBook(n);return;}a.screen(n+"  •  アルバム編集");
+        a.button(a.body,"アルバム名を変更",()->renameAlbum(n));
         a.label(a.body,"アルバム表紙",16,a.GOLD);a.body.addView(new AlbumCover(n),new LinearLayout.LayoutParams(-1,a.dp(250)));a.button(a.body,"アルバム表紙を登録・変更",()->pickImage(33,n));a.button(a.body,"標準表紙に戻す",()->{album(n).remove("albumCover");cache.clear();save();details(n,true);});a.label(a.body,"ガチャ表紙画像（アルバム表紙とは別）",16,a.GOLD);ImageView jacket=new ImageView(a);jacket.setScaleType(ImageView.ScaleType.FIT_CENTER);jacket.setImageBitmap(bitmap(album(n).optString("cover")));a.body.addView(jacket,new LinearLayout.LayoutParams(-1,a.dp(160)));
         if(edit){
             a.button(a.body,"ガチャ表紙画像を変更",()->pickImage(30,n));
@@ -170,7 +213,7 @@ final class Gacha {
     void closedBook(String n){
         readingBook=true;current=n;bookPage=-1;a.screen(n+"  •  "+collected(n)+"/"+pool(n).size()+" 種類");
         AlbumCover cover=new AlbumCover(n);a.body.addView(cover,new LinearLayout.LayoutParams(-1,a.dp(430)));cover.setContentDescription(n+" のアルバムを開く");cover.setOnClickListener(v->animateOpen(n,cover));
-        a.button(a.body,"アルバムを開く",()->animateOpen(n,cover));a.button(a.body,"アルバム編集・表紙登録",()->details(n,true));a.button(a.body,"＋ このアルバムにカードをまとめて登録",()->a.pickAlbum(n));a.button(a.body,"ガチャを回す",()->machine(n));a.button(a.body,"アルバム一覧へ",()->list(false));
+        a.button(a.body,"アルバムを開く",()->animateOpen(n,cover));a.button(a.body,"アルバム編集・表紙登録",()->details(n,true));a.button(a.body,"アルバム名を変更",()->renameAlbum(n));a.button(a.body,"＋ このアルバムにカードをまとめて登録",()->a.pickAlbum(n));a.button(a.body,"ガチャを回す",()->machine(n));a.button(a.body,"アルバム一覧へ",()->list(false));
     }
     void animateOpen(String n,AlbumCover cover){if(!cover.isEnabled())return;cover.setEnabled(false);cover.setPivotX(cover.getWidth()*0.16f);cover.animate().rotationY(-70).setDuration(200).withEndAction(()->{if(cover.isAttachedToWindow())openBook(n,0,0);}).start();}
     void leaveBook(){readingBook=false;}
