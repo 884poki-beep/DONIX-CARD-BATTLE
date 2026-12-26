@@ -15,7 +15,7 @@ final class BattleGame {
     static final int ATTACK=1,SKILL=2,GUARD=3,DODGE=4,SPECIAL=5;
     final MainActivity a;
     int mode=CPU, floor, turn, playerHp,enemyHp,playerMax,enemyMax,energy,lastStun;
-    Card player,enemy;
+    Card player,enemy; Bitmap playerArt,enemyArt; String visualMove="";
     boolean active,busy,finished,won;
     String log="";
     Arena arena; TimingGauge gauge; TextView info,charge;
@@ -25,7 +25,7 @@ final class BattleGame {
     String modeTitle(){return mode==TOWER?"バトルタワー":mode==TRAIN?"カード育成":"CPU対戦";}
     boolean training(){return mode==TRAIN;}
     void cancel(){
-        active=false;busy=false;if(gauge!=null)gauge.running=false;
+        active=false;busy=false;if(gauge!=null)gauge.running=false;playerArt=null;enemyArt=null;
         if(effect!=null){effect.removeAllListeners();effect.cancel();effect=null;}
     }
     void selectCpu(){cancel();mode=CPU;a.choose(false);}
@@ -63,7 +63,7 @@ final class BattleGame {
         if(mode==TRAIN)mode=CPU;
         floor=mode==TOWER?a.gacha.towerFloor():0;
         if(floor>100){towerMenu();return;}
-        player=p;enemy=e;active=true;finished=false;won=false;busy=false;turn=1;energy=0;lastStun=-10;
+        player=p;enemy=e;playerArt=a.cardBitmap(p,a.dp(140),a.dp(195));enemyArt=a.cardBitmap(e,a.dp(140),a.dp(195));active=true;finished=false;won=false;busy=false;turn=1;energy=0;lastStun=-10;
         playerMax=Math.max(1,scaled(p.hp,a.gacha.growthMultiplier(p)));
         // Preserve the card's own HP; in tower mode normalize extreme series differences.
         if(mode==TOWER){
@@ -118,7 +118,7 @@ final class BattleGame {
         gauge=new TimingGauge(type==SPECIAL?780:type==DODGE?950:1150);
         actions.addView(gauge,new LinearLayout.LayoutParams(-1,a.dp(68)));
         Button stop=a.button(actions,"STOP！",()->{if(!busy||gauge==null||!gauge.running)return;int score=gauge.stop();resolve(type,score);});
-        stop.setContentDescription("ゲージを停止して成功度を確定");
+        stop.setContentDescription("ゲージを停止して成功度を確定");a.button(actions,"技選択へ戻る",()->{if(gauge!=null)gauge.running=false;busy=false;render();});
     }
     void resolve(int type,int score){
         if(!active||!busy||finished)return;
@@ -144,7 +144,7 @@ final class BattleGame {
         final boolean avoided=evaded;final double defense=reduction;final boolean blocked=skip;
         final int style=type==SPECIAL?4:type==GUARD?2:type==DODGE?3:1;
         final int hit=inflicted;
-        info.setText(log);charge.setText("必殺技ゲージ  "+energy+" / 100");
+        visualMove=actionName(type);info.setText(log);charge.setText("必殺技ゲージ  "+energy+" / 100");
         animate(style,false,hit,score,type==SPECIAL?900:550,()->{
             if(enemyHp<=0){complete(true);return;}
             if(blocked){nextTurn();return;}
@@ -153,7 +153,7 @@ final class BattleGame {
             int damage=avoided?0:scaled(incoming,1-defense);
             playerHp=Math.max(0,playerHp-damage);
             log+="\nCPU："+(second?enemy.move2:enemy.move1)+" / "+(avoided?"回避成功！":damage+" ダメージ");
-            info.setText(log);
+            visualMove=second?enemy.move2:enemy.move1;info.setText(log);
             animate(avoided?3:1,true,damage,50,560,()->{if(playerHp<=0)complete(false);else nextTurn();});
         });
     }
@@ -173,7 +173,7 @@ final class BattleGame {
         animate(5,victory?false:true,0,100,1450,()->{busy=false;render();});
     }
     void animate(int style,boolean fromEnemy,int damage,int score,int duration,Runnable done){
-        if(!active)return;final Arena target=arena;target.style=style;target.fromEnemy=fromEnemy;target.damage=damage;target.score=score;
+        if(!active)return;final Arena target=arena;target.style=style;target.fromEnemy=fromEnemy;target.damage=damage;target.score=score;target.move=visualMove;
         effect=ValueAnimator.ofFloat(0,1);effect.setDuration(duration);
         effect.addUpdateListener(v->{target.progress=(Float)v.getAnimatedValue();target.invalidate();});
         effect.addListener(new AnimatorListenerAdapter(){boolean cancelled;
@@ -183,7 +183,7 @@ final class BattleGame {
     }
     void back(){
         if(!active){selectionBack();return;}
-        if(busy){a.toast("演出・ゲージ操作中です。STOPで確定してください。");return;}
+        if(busy){if(gauge!=null&&gauge.running){gauge.running=false;busy=false;render();return;}a.toast("戦闘演出中です");return;}
         if(finished){if(mode==TOWER)towerMenu();else a.home();return;}
         new AlertDialog.Builder(a).setTitle("対戦終了").setMessage("現在の対戦を終了しますか？").setPositiveButton("終了",(d,w)->{if(mode==TOWER)towerMenu();else a.home();}).setNegativeButton("続ける",null).show();
     }
@@ -205,9 +205,9 @@ final class BattleGame {
     }
     final class Arena extends View{
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        final Bitmap pArt=a.cardBitmap(player,a.dp(140),a.dp(195)),eArt=a.cardBitmap(enemy,a.dp(140),a.dp(195));
+        final Bitmap pArt=playerArt,eArt=enemyArt;
         final Random particles=new Random(821);final float[] seeds=new float[100];
-        int style,damage,score;boolean fromEnemy;float progress;
+        int style,damage,score;boolean fromEnemy;float progress;String move="";
         Arena(){super(a);for(int i=0;i<seeds.length;i++)seeds[i]=particles.nextFloat();setContentDescription("バトルフィールド "+player.name+" 対 "+enemy.name);}
         void fill(Canvas c,RectF r,int color){p.setShader(null);p.setStyle(Paint.Style.FILL);p.setColor(color);c.drawRect(r,p);}
         void line(Canvas c,float x,float y,float xx,float yy,int color,float width){p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(width);p.setColor(color);c.drawLine(x,y,xx,yy,p);p.setStyle(Paint.Style.FILL);}
@@ -252,8 +252,12 @@ final class BattleGame {
             if(style==1||style==4){
                 float q=Math.min(1,progress*2.2f),x=sx+(tx-sx)*q,y=sy+(ty-sy)*q;int alpha=(int)(255*(1-progress*.7f));
                 if(style==4){for(int i=0;i<18;i++){float angle=i*6.283f/18;line(c,170,150,170+(float)Math.cos(angle)*260,150+(float)Math.sin(angle)*260,0x60ffd15a,2);}}
-                line(c,sx,sy,x,y,(alpha<<24)|(style==4?0xff9820:0x36ceff),style==4?20:9);
-                line(c,sx,sy,x,y,(alpha<<24)|0xffffe2,style==4?6:3);
+                boolean slash=style==1&&move.matches(".*(ソード|斬|剣|スラッシュ|刀).*");
+                boolean melee=style==1&&move.matches(".*(パンチ|キック|体当たり|突進|ブロー|スマッシュ|連続攻撃).*");
+                if(slash){float k=Math.min(1,progress*2.8f);line(c,tx-65+70*k,ty+58-85*k,tx+50+25*k,ty-68+35*k,(alpha<<24)|0x8affdd,15);line(c,tx-65+70*k,ty+58-85*k,tx+50+25*k,ty-68+35*k,(alpha<<24)|0xffffff,4);}
+                else if(melee){for(int i=0;i<6;i++){float off=(i-2.5f)*9;line(c,sx+off,sy,x+off,y,(alpha<<24)|0xffb16e,3);}circle(c,x,y,16,0xdffff5c2);}
+                else{line(c,sx,sy,x,y,(alpha<<24)|(style==4?0xff9820:0x36ceff),style==4?20:9);line(c,sx,sy,x,y,(alpha<<24)|0xffffe2,style==4?6:3);}
+
                 if(progress>.25f){float k=(progress-.25f)/.75f;for(int i=0;i<35;i++){double angle=seeds[i]*6.283;float dist=k*(25+seeds[i+1]*88);circle(c,tx+(float)Math.cos(angle)*dist,ty+(float)Math.sin(angle)*dist,3+seeds[i+2]*4,((int)(220*(1-k))<<24)|0xffa040);}
                     circle(c,tx,ty,Math.max(0,30*(1-k)),0x77fff1a0);text(c,"-"+damage,tx,ty-25-k*20,23,0xffffe9a2);}
                 if(style==4)text(c,"SPECIAL ATTACK！",170,113,21,0xffffd76b);
