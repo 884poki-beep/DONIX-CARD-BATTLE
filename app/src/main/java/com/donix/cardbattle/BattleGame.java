@@ -46,7 +46,7 @@ final class BattleGame {
     int scaled(int base,double multiplier){return (int)Math.max(0,Math.min(100000000,Math.round(base*multiplier)));}
     void trainingCard(Card c){
         cancel();mode=TRAIN;a.screen("カード育成 / "+c.name);
-        ImageView image=a.photo(c,160,224);LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,a.dp(224));image.setLayoutParams(ip);a.body.addView(image);image.setOnClickListener(v->a.zoom(c));
+        ImageView image=a.battlePhoto(c,160,224);LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,a.dp(224));image.setLayoutParams(ip);a.body.addView(image);image.setOnClickListener(v->a.zoom(c));
         int lv=a.gacha.level(c),xp=a.gacha.xp(c),limit=a.gacha.breaks(c);
         a.label(a.body,"Lv."+lv+" / 100   限界突破 "+limit+" / 10",22,a.GOLD);
         a.label(a.body,lv==100?"経験値 MAX":"次のレベルまで "+(100-xp%100)+" XP",15,a.TEAL);
@@ -64,7 +64,7 @@ final class BattleGame {
         if(mode==TRAIN)mode=CPU;
         floor=mode==TOWER?a.gacha.towerFloor():0;
         if(floor>100){towerMenu();return;}
-        player=p;enemy=e;playerArt=a.cardBitmap(p,a.dp(140),a.dp(195));enemyArt=a.cardBitmap(e,a.dp(140),a.dp(195));active=true;finished=false;won=false;busy=false;turn=1;energy=0;lastStun=-10;
+        player=p;enemy=e;playerArt=a.viewingBitmap(p,a.dp(195),a.dp(195));enemyArt=a.viewingBitmap(e,a.dp(195),a.dp(195));active=true;finished=false;won=false;busy=false;turn=1;energy=0;lastStun=-10;
         selectedSpecial="";playerMax=a.gacha.battleHp(p);
         enemyMax=mode==TOWER?Math.max(1,scaled(GrowthRules.BASE_HP,towerScale())):a.gacha.battleHp(e);
         playerHp=playerMax;enemyHp=enemyMax;
@@ -228,7 +228,7 @@ final class BattleGame {
             p.setShader(new LinearGradient(0,0,340,300,new int[]{0xff172a43,0xff3c2848,0xff091420},null,Shader.TileMode.CLAMP));p.setColor(Color.WHITE);c.drawRoundRect(new RectF(0,0,340,300),12,12,p);p.setShader(null);
             for(int i=0;i<9;i++){float y=180+i*i*1.6f;if(y<300)line(c,0,y,340,y,0x336fc6ed,1);}
             for(int i=-4;i<=4;i++)line(c,170+i*15,150,170+i*100,300,0x336fc6ed,1);
-            RectF er=new RectF(22,16,124,157),pr=new RectF(216,143,318,284);
+            RectF er=eArt!=null&&eArt.getWidth()>eArt.getHeight()?new RectF(8,16,132,157):new RectF(22,16,124,157),pr=pArt!=null&&pArt.getWidth()>pArt.getHeight()?new RectF(208,143,332,284):new RectF(216,143,318,284);
             boolean burnEnemy=style==5&&!fromEnemy,burnPlayer=style==5&&fromEnemy;
             card(c,eArt,er,enemyHp==0&&finished,burnEnemy,(style==1||style==4)&&!fromEnemy);
             card(c,pArt,pr,playerHp==0&&finished,burnPlayer,(style==1||style==4)&&fromEnemy);
