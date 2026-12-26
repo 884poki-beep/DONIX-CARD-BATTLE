@@ -83,6 +83,21 @@ final class Gacha {
         if(clearedFloor>0){set(data,"towerBest",Math.max(towerBest(),clearedFloor));set(data,"towerFloor",Math.min(101,Math.max(towerFloor(),clearedFloor+1)));}
         if(save())return true;set(data,"points",oldPoints);restoreKey(growth(),c.id,oldGrowth);restoreKey(data,"towerFloor",oldFloor);restoreKey(data,"towerBest",oldBest);return false;
     }
+    JSONArray mobileFormation(String scope){
+        JSONArray stored=scope==null?data.optJSONArray("mobileAllFormation"):album(scope).optJSONArray("mobileFormation");
+        return stored==null?new JSONArray():stored;
+    }
+    boolean saveMobileFormation(String scope,JSONArray formation){
+        JSONObject target=scope==null?data:album(scope);String key=scope==null?"mobileAllFormation":"mobileFormation";
+        Object previous=target.opt(key);set(target,key,formation);
+        if(save())return true;restoreKey(target,key,previous);return false;
+    }
+    boolean mobileReward(Collection<Card> participants,int reward,int experience){
+        LinkedHashMap<String,Object> previous=new LinkedHashMap<>();int oldPoints=points();
+        for(Card c:participants){if(c==null||previous.containsKey(c.id)||count(c)==0)continue;previous.put(c.id,growth().opt(c.id));set(growth(),c.id,growthValue(Math.min(9900,xp(c)+experience),breaks(c)));}
+        set(data,"points",(int)Math.min(999999999L,(long)oldPoints+reward));
+        if(save())return true;set(data,"points",oldPoints);for(Map.Entry<String,Object> e:previous.entrySet())restoreKey(growth(),e.getKey(),e.getValue());return false;
+    }
     void win(){set(data,"points",Math.min(999999999,points()+200));save();}
     private JSONObject album(String name){
         JSONObject j=albums().optJSONObject(name);
@@ -439,6 +454,7 @@ final class Gacha {
         Iterator<String> keys=ia.keys();while(keys.hasNext()){String n=keys.next();JSONObject v=ia.optJSONObject(n);if(v!=null){if(!albums().has(n))set(albums(),n,v);else if(album(n).optString("albumCover").isEmpty()&&!v.optString("albumCover").isEmpty())set(album(n),"albumCover",v.optString("albumCover"));}}
         for(Card c:a.cards){int n=Math.min(999999,Math.max(0,io.optInt(c.id)));if(n>count(c))set(owned(),c.id,n);}
         JSONObject ig=incoming.optJSONObject("growth");if(ig!=null)for(Card c:a.cards){JSONObject v=ig.optJSONObject(c.id);if(v!=null)set(growth(),c.id,growthValue(Math.max(xp(c),Math.max(0,Math.min(9900,v.optInt("xp")))),Math.max(breaks(c),Math.max(0,Math.min(10,v.optInt("breaks"))))));}
+        if(data.optJSONArray("mobileAllFormation")==null&&incoming.optJSONArray("mobileAllFormation")!=null)set(data,"mobileAllFormation",incoming.optJSONArray("mobileAllFormation"));
         if(empty){set(data,"towerFloor",Math.max(1,Math.min(101,incoming.optInt("towerFloor",1))));set(data,"towerBest",Math.max(0,Math.min(100,incoming.optInt("towerBest"))));set(data,"points",Math.min(999999999,Math.max(0,incoming.optInt("points",10000))));set(data,"seVolume",Math.max(0,Math.min(100,incoming.optInt("seVolume",80))));}
         if(data.optString("machine").isEmpty()&&!incoming.optString("machine").isEmpty())set(data,"machine",incoming.optString("machine"));
         for(String key:new String[]{"appBackground","gachaBackground","machineBlue"})if(data.optString(key).isEmpty()&&!incoming.optString(key).isEmpty())set(data,key,incoming.optString(key));
