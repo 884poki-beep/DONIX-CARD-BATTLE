@@ -89,7 +89,7 @@ final class Gacha {
     }
     boolean saveMobileFormation(String scope,JSONArray formation){
         JSONObject target=scope==null?data:album(scope);String key=scope==null?"mobileAllFormation":"mobileFormation";
-        Object previous=target.opt(key);set(target,key,formation);
+        Object previous=target.opt(key);if(previous instanceof JSONArray&&previous.toString().equals(formation.toString()))return true;set(target,key,formation);
         if(save())return true;restoreKey(target,key,previous);return false;
     }
     boolean mobileReward(Collection<Card> participants,int reward,int experience){
