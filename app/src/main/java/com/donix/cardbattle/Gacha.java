@@ -144,9 +144,29 @@ final class Gacha {
         }
         a.button(a.body,"戻る",a::home);
     }
+    boolean blue(String n){return "blue".equals(album(n).optString("machineType"));}
+    String machineLabel(String n){return blue(n)?"青・白タイプ":"従来タイプ";}
+    Bitmap blueMachine(){return bitmap(data.optString("machineBlue"));}
+    void chooseMachine(String n,boolean fromMachine){
+        String[] types={"従来タイプ","青・白タイプ"+(blueMachine()==null?"（初回画像登録）":"")};
+        new AlertDialog.Builder(a).setTitle("ガチャ筐体を選択").setSingleChoiceItems(types,blue(n)?1:0,(d,w)->{
+            Object old=album(n).opt("machineType");set(album(n),"machineType",w==1?"blue":"classic");
+            if(!save()){restoreKey(album(n),"machineType",old);return;}d.dismiss();
+            if(fromMachine)machine(n);else details(n,true);
+            if(w==1&&blueMachine()==null)pickImage(36,n,fromMachine);
+        }).setNegativeButton("戻る",null).show();
+    }
     void create(){
-        EditText e=new EditText(a);e.setSingleLine(true);e.setHint("アルバム名");
-        new AlertDialog.Builder(a).setTitle("アルバムを作成").setView(e).setPositiveButton("作成",(d,w)->{String n=e.getText().toString().trim();if(n.isEmpty()||n.length()>80||names().contains(n)){a.toast("重複しない名前（1〜80文字）を入力してください");return;}album(n);save();details(n,true);}).setNegativeButton("取消",null).show();
+        LinearLayout form=a.vertical();form.setPadding(a.dp(16),a.dp(8),a.dp(16),0);
+        EditText e=new EditText(a);e.setSingleLine(true);e.setHint("アルバム名");form.addView(e);
+        a.label(form,"ガチャ筐体",14,a.MUTED);RadioGroup types=new RadioGroup(a);types.setOrientation(RadioGroup.VERTICAL);
+        RadioButton classic=new RadioButton(a);classic.setId(View.generateViewId());classic.setText("従来タイプ");types.addView(classic);
+        RadioButton blue=new RadioButton(a);blue.setId(View.generateViewId());blue.setText("青・白タイプ"+(blueMachine()==null?"（初回画像登録）":""));types.addView(blue);types.check(classic.getId());form.addView(types);
+        new AlertDialog.Builder(a).setTitle("アルバムを作成").setView(form).setPositiveButton("作成",(d,w)->{
+            String n=e.getText().toString().trim();if(n.isEmpty()||n.length()>80||names().contains(n)){a.toast("重複しない名前（1〜80文字）を入力してください");return;}
+            boolean useBlue=types.getCheckedRadioButtonId()==blue.getId();set(album(n),"machineType",useBlue?"blue":"classic");if(!save()){albums().remove(n);return;}details(n,true);
+            if(useBlue&&blueMachine()==null)pickImage(36,n);
+        }).setNegativeButton("取消",null).show();
     }
     void chooseAlbum(EditText series){
         ArrayList<String> names=names();if(names.isEmpty()){a.toast("アルバム名を直接入力できます");return;}
@@ -196,6 +216,7 @@ final class Gacha {
     void details(String n,boolean edit){
         readingBook=false;current=n;if(!edit){closedBook(n);return;}a.screen(n+"  •  アルバム編集");
         a.button(a.body,"アルバム名を変更",()->renameAlbum(n));
+        a.button(a.body,"ガチャ筐体："+machineLabel(n),()->chooseMachine(n,false));if(blue(n)&&blueMachine()==null)a.button(a.body,"青・白筐体画像を初回登録",()->pickImage(36,n));
         a.label(a.body,"アルバム表紙",16,a.GOLD);a.body.addView(new AlbumCover(n),new LinearLayout.LayoutParams(-1,a.dp(250)));a.button(a.body,"アルバム表紙を登録・変更",()->pickImage(33,n));a.button(a.body,"標準表紙に戻す",()->{album(n).remove("albumCover");cache.clear();save();details(n,true);});a.label(a.body,"ガチャ表紙画像（アルバム表紙とは別）",16,a.GOLD);ImageView jacket=new ImageView(a);jacket.setScaleType(ImageView.ScaleType.FIT_CENTER);jacket.setImageBitmap(bitmap(album(n).optString("cover")));a.body.addView(jacket,new LinearLayout.LayoutParams(-1,a.dp(160)));
         if(edit){
             a.button(a.body,"ガチャ表紙画像を変更",()->pickImage(30,n));
@@ -314,13 +335,14 @@ final class Gacha {
         new AlertDialog.Builder(a).setTitle("移動するカードを選択").setMultiChoiceItems(labels,checked,(d,w,v)->checked[w]=v).setPositiveButton("移動",(d,w)->{for(int i=0;i<p.size();i++)if(checked[i])p.get(i).series=n;a.save();save();details(n,true);}).setNegativeButton("取消",null).show();
     }
     private void pickImage(int req,String n){pickImage(req,n,false);}
-    private void pickImage(int req,String n,boolean fromMachine){if(req==31&&!data.optString("machine").isEmpty()){a.toast("筐体画像は固定されています");return;}coverFromMachine=fromMachine;pendingCover=n;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,req);}
+    private void pickImage(int req,String n,boolean fromMachine){if(req==36&&blueMachine()!=null){a.toast("青・白筐体画像は登録済みです");return;}if(req==31&&!data.optString("machine").isEmpty()){a.toast("筐体画像は固定されています");return;}coverFromMachine=fromMachine;pendingCover=n;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);a.startActivityForResult(i,req);}
     void receive(int req,Uri uri){
         try{Bitmap b=a.decode(uri);if(b==null)throw new IOException();int max=req==30?800:req==33?1200:1800;float s=Math.min(1f,max/(float)Math.max(b.getWidth(),b.getHeight()));if(s<1)b=Bitmap.createScaledBitmap(b,Math.max(1,(int)(b.getWidth()*s)),Math.max(1,(int)(b.getHeight()*s)),true);
             ByteArrayOutputStream out=new ByteArrayOutputStream();if(!b.compress((req==33||req==34||req==35)?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,(req==33||req==34||req==35)?92:100,out))throw new IOException();if(out.size()>5*1024*1024)throw new IOException();
             String encoded=Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP);
             if(req==34||req==35){String key=req==34?"appBackground":"gachaBackground";String old=data.optString(key);set(data,key,encoded);cache.clear();if(!save()){if(old.isEmpty())data.remove(key);else set(data,key,old);return;}a.toast("背景画像を保存しました");backgroundSettings();}
             else if(req==30&&pendingCover!=null){String n=pendingCover;boolean fromMachine=coverFromMachine;String previous=album(n).optString("cover");set(album(n),"cover",encoded);cache.clear();if(!save()){set(album(n),"cover",previous);return;}if(fromMachine)machine(n);else details(n,true);}
+            else if(req==36&&pendingCover!=null){String n=pendingCover;boolean fromMachine=coverFromMachine;Object previous=data.opt("machineBlue");set(data,"machineBlue",encoded);cache.clear();if(!save()){restoreKey(data,"machineBlue",previous);return;}a.toast("青・白筐体を登録しました");if(fromMachine)machine(n);else details(n,true);}
             else if(req==33&&pendingCover!=null){set(album(pendingCover),"albumCover",encoded);cache.clear();save();details(pendingCover,true);}else if(req==31&&data.optString("machine").isEmpty()){set(data,"machine",encoded);cache.clear();if(!save()){data.remove("machine");return;}a.toast("筐体画像を固定しました");if(coverFromMachine&&pendingCover!=null)machine(pendingCover);else list(true);}
         }catch(Exception e){a.toast("画像を保存できませんでした");}
     }
@@ -399,12 +421,12 @@ final class Gacha {
             indicator.setText((carousel.selected+1)+" / "+choices.size()+" 台  •  左右スライド");prev.setEnabled(carousel.selected>0);next.setEnabled(carousel.selected+1<choices.size());};
         carousel.selectionChanged.run();
         a.button(a.body,"コイン投入・ハンドルを回す",()->{if(!carousel.busy())draw(carousel.selectedName(),carousel.center);});
-        a.button(a.body,"ガチャ表紙画像を変更",()->{if(!carousel.busy())pickImage(30,carousel.selectedName(),true);});if(data.optString("machine").isEmpty())a.button(a.body,"初回のみ：固定筐体画像を登録",()->{if(!carousel.busy())pickImage(31,carousel.selectedName(),true);});
+        a.button(a.body,"ガチャ表紙画像を変更",()->{if(!carousel.busy())pickImage(30,carousel.selectedName(),true);});a.button(a.body,"ガチャ筐体を変更",()->{if(!carousel.busy())chooseMachine(carousel.selectedName(),true);});a.button(a.body,"青・白筐体画像を登録（初回のみ）",()->{if(!carousel.busy())pickImage(36,carousel.selectedName(),true);});if(data.optString("machine").isEmpty())a.button(a.body,"初回のみ：固定筐体画像を登録",()->{if(!carousel.busy())pickImage(31,carousel.selectedName(),true);});
         a.button(a.body,"アルバムを見る",()->{if(!carousel.busy())details(carousel.selectedName(),false);});
         a.button(a.body,"戻る",a::home);
     }
     void draw(String n,MachineView m){
-        if(drawing||!n.equals(current)||!m.isAttachedToWindow()||(m.getParent() instanceof MachineCarousel&&((MachineCarousel)m.getParent()).busy()))return;ArrayList<Card> p=pool(n);int price=Math.max(0,album(n).optInt("price",200));if(p.isEmpty()){a.toast("収録カードがありません");return;}if(points()<price){a.toast("ポイント不足です。CPU対戦で勝利するか価格を変更してください");return;}
+        if(blue(n)&&m.machineArt==null){a.toast("先に青・白筐体の画像を登録してください");pickImage(36,n,true);return;}if(drawing||!n.equals(current)||!m.isAttachedToWindow()||(m.getParent() instanceof MachineCarousel&&((MachineCarousel)m.getParent()).busy()))return;ArrayList<Card> p=pool(n);int price=Math.max(0,album(n).optInt("price",200));if(p.isEmpty()){a.toast("収録カードがありません");return;}if(points()<price){a.toast("ポイント不足です。CPU対戦で勝利するか価格を変更してください");return;}
         Card c=p.get(a.random.nextInt(p.size()));int before=points(),old=count(c);
         set(data,"points",before-price);set(owned(),c.id,Math.min(999999,old+1));
         if(!save()){set(data,"points",before);set(owned(),c.id,old);return;}
@@ -419,7 +441,7 @@ final class Gacha {
         JSONObject ig=incoming.optJSONObject("growth");if(ig!=null)for(Card c:a.cards){JSONObject v=ig.optJSONObject(c.id);if(v!=null)set(growth(),c.id,growthValue(Math.max(xp(c),Math.max(0,Math.min(9900,v.optInt("xp")))),Math.max(breaks(c),Math.max(0,Math.min(10,v.optInt("breaks"))))));}
         if(empty){set(data,"towerFloor",Math.max(1,Math.min(101,incoming.optInt("towerFloor",1))));set(data,"towerBest",Math.max(0,Math.min(100,incoming.optInt("towerBest"))));set(data,"points",Math.min(999999999,Math.max(0,incoming.optInt("points",10000))));set(data,"seVolume",Math.max(0,Math.min(100,incoming.optInt("seVolume",80))));}
         if(data.optString("machine").isEmpty()&&!incoming.optString("machine").isEmpty())set(data,"machine",incoming.optString("machine"));
-        for(String key:new String[]{"appBackground","gachaBackground"})if(data.optString(key).isEmpty()&&!incoming.optString(key).isEmpty())set(data,key,incoming.optString(key));
+        for(String key:new String[]{"appBackground","gachaBackground","machineBlue"})if(data.optString(key).isEmpty()&&!incoming.optString(key).isEmpty())set(data,key,incoming.optString(key));
         cache.clear();save();
     }
     final class MachineCarousel extends FrameLayout{
@@ -484,16 +506,17 @@ final class Gacha {
     }
     final class MachineView extends View{
         final String name;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);float angle;float left,top,scale;float dispenseProgress=-1;MachineCarousel carousel;int offset;Card dispensed;Bitmap dispensedBitmap;android.animation.ValueAnimator dispenser;
-        final Bitmap machineArt,coverArt;
-        MachineView(String name){super(a);this.name=name;machineArt=bitmap(data.optString("machine"));coverArt=bitmap(album(name).optString("cover"));setContentDescription("ガチャ筐体。ハンドルをタップしてカードを入手");setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
+        final Bitmap machineArt,coverArt;final boolean blueType;final float artWidth;
+        MachineView(String name){super(a);this.name=name;blueType=blue(name);artWidth=blueType?545f:680f;machineArt=blueType?blueMachine():bitmap(data.optString("machine"));coverArt=bitmap(album(name).optString("cover"));setContentDescription("ガチャ筐体。ハンドルをタップしてカードを入手");setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
         void color(int c){p.setColor(c);p.setStyle(Paint.Style.FILL);}
         void rect(Canvas c,float l,float t,float r,float b,int color){color(color);c.drawRect(l,t,r,b,p);}
         void round(Canvas c,float l,float t,float r,float b,float radius,int color){color(color);c.drawRoundRect(l,t,r,b,radius,radius,p);}
         void txt(Canvas c,String s,float x,float y,int size,int color){color(color);p.setTextSize(size);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);c.drawText(s,x,y,p);}
         void fit(Canvas c,Bitmap b,RectF dst){if(b==null)return;float s=Math.min(dst.width()/b.getWidth(),dst.height()/b.getHeight());float w=b.getWidth()*s,h=b.getHeight()*s;RectF r=new RectF(dst.centerX()-w/2,dst.centerY()-h/2,dst.centerX()+w/2,dst.centerY()+h/2);color(0xffffffff);c.drawBitmap(b,null,r,p);}
         @Override protected void onDraw(Canvas c){
-            super.onDraw(c);scale=Math.min(getWidth()/680f,getHeight()/2048f);left=(getWidth()-680*scale)/2;top=(getHeight()-2048*scale)/2;c.save();c.translate(left,top);c.scale(scale,scale);
+            super.onDraw(c);scale=Math.min(getWidth()/artWidth,getHeight()/2048f);left=(getWidth()-artWidth*scale)/2;top=(getHeight()-2048*scale)/2;c.save();c.translate(left,top);c.scale(scale,scale);
             Bitmap custom=machineArt;
+            if(blueType){drawBlue(c);c.restore();return;}
             if(custom!=null){color(0xffffffff);c.drawBitmap(custom,null,new RectF(0,0,680,2048),p);}
             else{round(c,76,8,608,2040,32,0xffdfc89e);round(c,87,33,597,2017,22,0xfff2deb3);round(c,192,193,386,286,9,0xff222c3e);round(c,204,204,374,276,5,0xff1757a7);txt(c,"COIN",530,120,29,0xff174e8e);color(0xff82888b);c.drawCircle(520,240,67,p);round(c,514,195,526,282,6,0xff202020);round(c,96,443,590,1190,16,0xff67747b);round(c,110,455,576,1178,12,0xffe7e9e8);for(int y=620;y<1180;y+=190)rect(c,113,y,573,y+7,0xffbec4c6);rect(c,336,458,345,1178,0xffbec4c6);round(c,157,1212,419,1432,15,0xffb79d70);round(c,175,1238,406,1319,10,0xff005ebc);txt(c,"カード取出口",290,1287,29,0xffffffff);round(c,178,1326,408,1361,6,0xff171613);round(c,469,1341,591,1434,10,0xff005ebc);txt(c,"COIN",530,1396,25,0xffffffff);color(0xff132942);c.drawCircle(282,1586,138,p);color(0xffa98d56);c.drawCircle(215,1820,62,p);color(0xff171717);c.drawCircle(215,1820,42,p);}
             round(c,204,205,374,276,6,0xff174e96);txt(c,album(name).optInt("price",200)+" P",289,257,42,0xffffffff);
@@ -503,29 +526,39 @@ final class Gacha {
             if(dispensed!=null&&dispenseProgress>=0.29f)drawDispensed(c);
             c.restore();
         }
+        void drawBlue(Canvas c){
+            if(machineArt==null){round(c,3,3,542,2045,20,0xffd5e1f2);round(c,25,470,520,1240,10,0xff254c8b);txt(c,"青・白筐体",272,700,40,0xffffffff);txt(c,"画像を初回登録",272,765,35,0xffffffff);return;}
+            RectF full=new RectF(0,0,545,2048);color(Color.WHITE);c.drawBitmap(machineArt,null,full,p);
+            round(c,125,205,316,301,5,0xff146536);txt(c,album(name).optInt("price",200)+" P",220,270,55,Color.WHITE);
+            RectF cover=new RectF(32,478,518,1235);
+            if(coverArt!=null){round(c,cover.left,cover.top,cover.right,cover.bottom,6,0xffe0e7f2);fit(c,coverArt,cover);}
+            else{round(c,cover.left,cover.top,cover.right,cover.bottom,6,0xff183746);txt(c,"DONIX",275,700,64,0xffd9b671);txt(c,"CARD BATTLE",275,780,43,Color.WHITE);txt(c,name.length()>11?name.substring(0,11):name,275,900,35,0xff61d4c2);txt(c,pool(name).size()+" CARDS",275,1000,34,Color.WHITE);}
+            if(dispensed!=null&&drawing&&dispenseProgress<.29f){c.save();Path clip=new Path();clip.addCircle(222,1649,128,Path.Direction.CW);c.clipPath(clip);c.rotate(angle,222,1649);color(Color.WHITE);c.drawBitmap(machineArt,null,full,p);c.restore();}
+            if(dispensed!=null&&dispenseProgress>=.29f)drawDispensed(c);
+        }
         float smooth(float x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);}
         void drawDispensed(Canvas c){
             float t=dispenseProgress;
             float ratio=dispensedBitmap==null?1.4f:dispensedBitmap.getHeight()/(float)dispensedBitmap.getWidth();
             ratio=Math.max(0.3f,Math.min(4f,ratio));
             float w=Math.min(218f,510f/ratio),h=w*ratio;
-            float slotX=290,slotY=1350;
+            float slotX=blueType?222:290,slotY=blueType?1445:1350;
             RectF dst;
             c.save();
             if(t<0.62f){
                 float q=smooth((t-0.29f)/0.33f);
                 float y=slotY-h+(h+16)*q;
                 dst=new RectF(slotX-w/2,y,slotX+w/2,y+h);
-                c.clipRect(175,slotY,410,2048);
+                c.clipRect(blueType?91:175,slotY,blueType?354:410,2048);
             }else{
                 float q=smooth((t-0.62f)/0.28f);
-                float targetW=Math.min(550f,960f/ratio);
+                float targetW=Math.min(artWidth*.81f,960f/ratio);
                 float width=w+(targetW-w)*q;
                 float height=width*ratio;
-                float cx=slotX+(340-slotX)*q;
+                float cx=slotX+(artWidth/2-slotX)*q;
                 float cy=slotY+16+h/2+(1024-(slotY+16+h/2))*q;
                 dst=new RectF(cx-width/2,cy-height/2,cx+width/2,cy+height/2);
-                int shade=(int)(150*q);rect(c,0,0,680,2048,shade<<24);
+                int shade=(int)(150*q);rect(c,0,0,artWidth,2048,shade<<24);
             }
             if(dispensedBitmap!=null)fit(c,dispensedBitmap,dst);
             else{round(c,dst.left,dst.top,dst.right,dst.bottom,6,0xff213442);txt(c,"CARD",dst.centerX(),dst.centerY(),Math.max(16,(int)(dst.width()/7)),0xffffffff);}
@@ -548,7 +581,7 @@ final class Gacha {
         }
         @Override protected void onDetachedFromWindow(){if(dispenser!=null&&dispenser.isRunning())dispenser.cancel();super.onDetachedFromWindow();}
 
-        @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==MotionEvent.ACTION_UP){if(drawing)return true;if(carousel!=null&&offset!=0){carousel.go(offset);return true;}if(scale<=0)return true;float x=(e.getX()-left)/scale,y=(e.getY()-top)/scale;if(x>=120&&x<=435&&y>=1430&&y<=1735){performClick();Gacha.this.draw(name,this);return true;}}return true;}
+        @Override public boolean onTouchEvent(android.view.MotionEvent e){if(e.getAction()==MotionEvent.ACTION_UP){if(drawing)return true;if(carousel!=null&&offset!=0){carousel.go(offset);return true;}if(scale<=0)return true;float x=(e.getX()-left)/scale,y=(e.getY()-top)/scale;if(blueType?(x>=85&&x<=365&&y>=1510&&y<=1790):(x>=120&&x<=435&&y>=1430&&y<=1735)){performClick();Gacha.this.draw(name,this);return true;}}return true;}
         @Override public boolean performClick(){super.performClick();return true;}
     }
 }
