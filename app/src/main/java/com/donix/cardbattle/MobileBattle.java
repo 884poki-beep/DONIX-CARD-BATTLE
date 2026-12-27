@@ -130,7 +130,8 @@ final class MobileBattle {
         picker((index+1)+"番 "+MobileRules.LABELS[kind]+"を選択",list,true,c->{group[index]=c;saveFormation();formation();});
     }
     interface Pick{void choose(Card c);}
-    void picker(String title,ArrayList<Card> list,boolean clear,Pick pick){
+    void picker(String title,ArrayList<Card> list,boolean clear,Pick pick){picker(title,list,clear,pick,false,null);}
+    void picker(String title,ArrayList<Card> list,boolean clear,Pick pick,boolean continuous,Runnable onClose){
         LinearLayout panel=a.vertical();panel.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
         EditText search=new EditText(a);search.setSingleLine(true);search.setHint("カード名で検索");panel.addView(search);
         ListView items=new ListView(a);panel.addView(items,new LinearLayout.LayoutParams(-1,a.dp(350)));
@@ -142,15 +143,22 @@ final class MobileBattle {
                 LinearLayout text=a.vertical();row.addView(text,new LinearLayout.LayoutParams(0,-2,1));a.label(text,c.name,16,a.WHITE);a.label(text,MobileRules.LABELS[MobileRules.type(c)]+" / Lv."+a.gacha.level(c)+" / "+c.series,12,CYAN);return row;}
         };
         items.setAdapter(adapter);search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){String k=MobileRules.key(s.toString());filtered.clear();for(Card c:list)if(MobileRules.key(c.name).contains(k))filtered.add(c);adapter.notifyDataSetChanged();}public void afterTextChanged(Editable e){}});
-        AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(title).setView(panel).setNegativeButton("戻る",null);if(clear)b.setNeutralButton("枠を空にする",(d,w)->pick.choose(null));AlertDialog d=b.create();items.setOnItemClickListener((parent,v,pos,id)->{Card c=filtered.get(pos);d.dismiss();pick.choose(c);});d.show();
+        AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(title).setView(panel).setNegativeButton(continuous?"完了":"戻る",null);if(clear)b.setNeutralButton("枠を空にする",(d,w)->pick.choose(null));AlertDialog d=b.create();if(onClose!=null)d.setOnDismissListener(x->onClose.run());items.setOnItemClickListener((parent,v,pos,id)->{Card c=filtered.get(pos);if(!continuous){d.dismiss();pick.choose(c);return;}
+            int first=items.getFirstVisiblePosition();View top=items.getChildAt(0);int offset=top==null?0:top.getTop();
+            new AlertDialog.Builder(a).setTitle(c.name+" / カード種別").setSingleChoiceItems(MobileRules.LABELS,Math.max(0,Math.min(3,c.mobileType)),(choice,w)->{
+                int old=c.mobileType;c.mobileType=w;if(!a.save()){c.mobileType=old;return;}choice.dismiss();adapter.notifyDataSetChanged();items.setSelectionFromTop(first,offset);a.toast(c.name+"： "+MobileRules.LABELS[MobileRules.type(c)]);
+            }).setNegativeButton("戻る",null).show();
+        });d.show();
         if(list.isEmpty())a.toast("対象カードがありません。ガチャで入手するか分類を確認してください。");
     }
     void classify(String ignored){
-        picker("分類を修正するカード",candidates(0,false,true),false,c->{
-            new AlertDialog.Builder(a).setTitle(c.name+" / カード種別").setSingleChoiceItems(MobileRules.LABELS,Math.max(0,Math.min(3,c.mobileType)),(d,w)->{
-                int old=c.mobileType;c.mobileType=w;if(!a.save())c.mobileType=old;d.dismiss();sanitize();saveFormation();formation();
-            }).setNegativeButton("戻る",null).show();
-        });
+        classifyAlbum(scope,()->{sanitize();saveFormation();formation();});
+    }
+    // Keep the selection dialog open across edits, including the current search and scroll position.
+    void classifyAlbum(String album,Runnable onClose){
+        ArrayList<Card> list=new ArrayList<>();for(Card c:a.cards)if(album==null||album.equals(c.series))list.add(c);
+        list.sort((x,y)->x.name.compareTo(y.name));
+        picker("カード分類 / "+(album==null?"全アルバム":album),list,false,c->{},true,onClose);
     }
     final class Unit{
         final Card mech,pilot;Bitmap mArt,pArt;final int max,attack;final double bonus;final boolean affinity;
