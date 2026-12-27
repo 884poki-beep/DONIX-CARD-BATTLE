@@ -28,11 +28,11 @@ final class BattleGame {
         if(active&&a.battleAudio!=null)a.battleAudio.stopBattle();active=false;busy=false;if(gauge!=null)gauge.running=false;playerArt=null;enemyArt=null;
         if(effect!=null){effect.removeAllListeners();effect.cancel();effect=null;}
     }
-    void selectCpu(){cancel();mode=CPU;a.choose(false);}
+    void selectCpu(){cancel();a.battleAudio.prepare();mode=CPU;a.choose(false);}
     void selectTraining(){cancel();mode=TRAIN;a.choose(false);}
     void selectionBack(){if(mode==TOWER)towerMenu();else a.home();}
     void towerMenu(){
-        cancel();mode=TOWER;a.gacha.leaveBook();a.screen("BATTLE TOWER / 全100階");
+        cancel();a.battleAudio.prepare();mode=TOWER;a.gacha.leaveBook();a.screen("BATTLE TOWER / 全100階");
         int next=a.gacha.towerFloor(),best=a.gacha.towerBest();
         a.label(a.body,"最高到達 "+best+" / 100 階",20,a.GOLD);
         ProgressBar progress=new ProgressBar(a,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setProgress(best);a.body.addView(progress,new LinearLayout.LayoutParams(-1,a.dp(16)));
