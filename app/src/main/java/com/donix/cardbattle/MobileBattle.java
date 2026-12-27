@@ -239,7 +239,7 @@ final class MobileBattle {
         else{double factor=type==SPECIAL?1.2+1.8*q:.5+q;boolean crit=score>=95&&a.random.nextDouble()<p.bonus;hit=dmg(p.attack*factor*(crit?1.3:1));e.hp=Math.max(0,e.hp-hit);p.energy=type==SPECIAL?0:Math.min(100,p.energy+30+(score>=95?10:0));log+=" / "+hit+" DAMAGE"+(crit?" CRITICAL！":"");}
         String reaction=hit>0&&e.hp>0?dialogues.next(PilotLines.HIT,a.random):"";if(!reaction.isEmpty())log+="\n"+speaker(e)+"："+reaction;
         logView.setText(log);final double def=guard,evade=dodge;final int effect=type==SPECIAL?4:type==GUARD?2:type==DODGE?3:1;
-        animate(effect,false,pi,ei,hit,action(type),spoken,reaction,type==SPECIAL?1700:1350,()->{
+        animate(effect,false,pi,ei,hit,action(type),spoken,reaction,type==SPECIAL?2350:1350,()->{
             if(e.hp<=0){destroy(false,ei,()->counter(pi,def,evade));}else counter(pi,def,evade);
         });
     }
@@ -253,7 +253,7 @@ final class MobileBattle {
         int damage=evaded?0:dmg(e.attack*(.65+a.random.nextDouble()*.45)*(useSpecial?1.65:1)*(1-guard));
         p.hp=Math.max(0,p.hp-damage);String attackLine=dialogues.next(useSpecial?PilotLines.SPECIAL:PilotLines.ATTACK,a.random);String reaction=evaded?dialogues.next(PilotLines.DODGE,a.random):guard>0?dialogues.next(PilotLines.GUARD,a.random):p.hp>0?dialogues.next(PilotLines.HIT,a.random):"";
         log+="\n敵："+speaker(e)+"："+attackLine+" / "+name+" / "+(evaded?"回避成功！":damage+" DAMAGE");if(!reaction.isEmpty())log+="\n"+speaker(p)+"："+reaction;logView.setText(log);
-        animate(evaded?3:useSpecial?4:1,true,ei,pi,damage,name,attackLine,reaction,useSpecial?1700:1450,()->{if(p.hp<=0)destroy(true,pi,this::next);else next();});
+        animate(evaded?3:useSpecial?4:1,true,ei,pi,damage,name,attackLine,reaction,evaded?1450:useSpecial?2350:1450,()->{if(p.hp<=0)destroy(true,pi,this::next);else next();});
     }
     void destroy(boolean ally,int index,Runnable done){Unit u=(ally?allies:enemies)[index];String spoken=dialogues.next(PilotLines.DESTROY,a.random);log+="\n"+u.mech.name+" 撃破！ "+(u.pilot==null?"":u.pilot.name+" 退避")+"\n"+speaker(u)+"："+spoken;logView.setText(log);animate(5,!ally,index,index,0,"DESTROYED",spoken,"",1900,()->{u.burned=true;done.run();});}
     void next(){if(first(allies)<0){end(false,false);return;}if(first(enemies)<0){end(true,false);return;}if(turn>=100){end(false,true);return;}turn++;busy=false;if(!valid(allies,selected))selected=first(allies);if(!valid(enemies,target))target=first(enemies);battle();}
@@ -265,9 +265,9 @@ final class MobileBattle {
         battle();
     }
     void animate(int style,boolean enemySide,int source,int dest,int damage,String name,String spoken,String reaction,int duration,Runnable done){
-        final Hangar view=field;final int token=++animationToken;view.style=style;view.enemySide=enemySide;view.src=source;view.dst=dest;view.damage=damage;view.move=name;view.slash=name.matches(".*(ソード|斬|剣|スラッシュ).*");view.melee=name.matches(".*(パンチ|キック|突進|体当たり|通常攻撃).*");view.spoken=spoken;view.reaction=reaction;view.progress=0;view.invalidate();
-        a.battleAudio.play(style==5?BattleAudio.DESTROY:style==4?BattleAudio.SPECIAL:style==2?BattleAudio.GUARD:style==3?BattleAudio.DODGE:view.slash?BattleAudio.SLASH:view.melee?BattleAudio.ATTACK:BattleAudio.BEAM);
-        animation=ValueAnimator.ofFloat(0,1);animation.setDuration(duration);final long[] lastFrame={0};final boolean[] hitSound={false};animation.addUpdateListener(v->{view.progress=(Float)v.getAnimatedValue();if(!hitSound[0]&&view.progress>=.48f&&damage>0){hitSound[0]=true;a.battleAudio.play(BattleAudio.HIT);}long now=SystemClock.uptimeMillis();if(now-lastFrame[0]>=33||view.progress>=1f){lastFrame[0]=now;view.invalidate();}});
+        final Hangar view=field;final int token=++animationToken;view.style=style;view.enemySide=enemySide;view.src=source;view.dst=dest;view.damage=damage;view.move=name;view.slash=name.matches(".*(ソード|斬|剣|スラッシュ).*");view.melee=name.matches(".*(パンチ|キック|突進|体当たり|通常攻撃).*");view.fxType=CombatFx.type(name);view.spoken=spoken;view.reaction=reaction;view.progress=0;view.invalidate();
+        a.battleAudio.play(style==5?BattleAudio.DESTROY:style==4?BattleAudio.SPECIAL:style==2?BattleAudio.GUARD:style==3?BattleAudio.DODGE:CombatFx.sound(view.fxType));
+        animation=ValueAnimator.ofFloat(0,1);animation.setDuration(duration);final long[] lastFrame={0};final boolean[] cues={false,false};animation.addUpdateListener(v->{view.progress=(Float)v.getAnimatedValue();if(style==4&&!cues[0]&&view.progress>=.34f){cues[0]=true;a.battleAudio.play(CombatFx.sound(view.fxType));}if(!cues[1]&&view.progress>=(style==4?.64f:.48f)&&damage>0){cues[1]=true;a.battleAudio.play(BattleAudio.HIT);}long now=SystemClock.uptimeMillis();if(now-lastFrame[0]>=33||view.progress>=1f){lastFrame[0]=now;view.invalidate();}});
         animation.addListener(new AnimatorListenerAdapter(){boolean cancelled;@Override public void onAnimationCancel(Animator a){cancelled=true;}@Override public void onAnimationEnd(Animator a){if(!cancelled&&stage==3&&animationToken==token&&view.isAttachedToWindow()){view.style=0;view.invalidate();animation=null;view.post(()->{if(stage==3&&animationToken==token&&view.isAttachedToWindow())done.run();});}}});animation.start();
     }
     boolean back(){
@@ -282,7 +282,7 @@ final class MobileBattle {
         static final int WIDTH=500, TEAM_HEIGHT=230, ALLY_Y=248, BATTLE_HEIGHT=480, FORMATION_HEIGHT=235;
         static final int COLUMN_START=5, COLUMN_STEP=98, MECH_TOP=20, MECH_BOTTOM=110, PILOT_TOP=113, PILOT_BOTTOM=213;
         final boolean battle;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);final float[] seeds=new float[100];
-        float scale,left,top,progress;int style,src,dst,damage;boolean enemySide,slash,melee;String move="",spoken="",reaction="";
+        float scale,left,top,progress;int style,src,dst,damage,fxType;boolean enemySide,slash,melee;String move="",spoken="",reaction="";
         final String[] slotNumbers={"01","02","03","04","05"};
         final LinearGradient backdrop;
         Hangar(boolean battle){super(a);this.battle=battle;backdrop=new LinearGradient(0,0,WIDTH,battle?BATTLE_HEIGHT:FORMATION_HEIGHT,new int[]{0xff101d25,0xff344951,0xff10191e},null,Shader.TileMode.CLAMP);Random r=new Random(72);for(int i=0;i<seeds.length;i++)seeds[i]=r.nextFloat();setContentDescription(battle?"敵部隊と味方部隊。タップで対象を選択":"機体とパイロットの5列編成。タップでカード選択");}
@@ -328,18 +328,19 @@ final class MobileBattle {
             float sy=enemySide?2:ALLY_Y,dy=enemySide?ALLY_Y:2;
             RectF s=slot(src,sy,false),d=slot(dst,dy,false);Unit u=(enemySide?enemies:allies)[src];
             if(style==2||style==3){RectF r=style==3&&enemySide?d:s;float radius=20+progress*26;p.setShader(null);p.setColor(style==2?0xff68bfff:CYAN);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3);c.drawCircle(r.centerX(),r.centerY(),radius,p);p.setStyle(Paint.Style.FILL);text(c,style==2?"GUARD":"DODGE",250,243,18,CYAN);return;}
-            float q=Math.min(1,progress*2.6f),x=s.centerX()+(d.centerX()-s.centerX())*q,y=s.centerY()+(d.centerY()-s.centerY())*q;int alpha=(int)(255*(1-progress*.6f));
-            
-            if(slash){line(c,d.centerX()-40,d.centerY()+32,d.centerX()+40,d.centerY()-35,(alpha<<24)|0x74ffde,style==4?16:8);line(c,d.centerX()-40,d.centerY()+32,d.centerX()+40,d.centerY()-35,Color.WHITE,3);}
-            else if(melee){dot(c,x,y,style==4?20:11,0xdfffbb50);line(c,s.centerX(),s.centerY(),x,y,0xaaffcb66,4);}
-            else{line(c,s.centerX(),s.centerY(),x,y,(alpha<<24)|(style==4?0xff6b2c:0x49dbff),style==4?18:8);line(c,s.centerX(),s.centerY(),x,y,Color.WHITE,3);}
-            if(progress>.25f){float z=(progress-.25f)/.75f;for(int i=0;i<35;i++){double angle=seeds[i]*6.283;float r=z*(20+seeds[i+1]*68);dot(c,d.centerX()+(float)Math.cos(angle)*r,d.centerY()+(float)Math.sin(angle)*r,2+seeds[i+2]*3,0xdfff9e36);}text(c,"-"+damage,d.centerX(),d.centerY()-18-z*15,20,0xffffe3a0);}
+            boolean special=style==4;
+            if(special&&progress<.34f){if(u!=null)CombatFx.cinematic(c,p,u.mArt,u.pArt,u.mech.name,move,fxType,progress,WIDTH,BATTLE_HEIGHT,enemySide);return;}
+            float q=CombatFx.phase(progress,special);
+            CombatFx.attack(c,p,fxType,s.centerX(),s.centerY(),d.centerX(),d.centerY(),q,special,u==null?null:u.mArt);
+            if(q>.45f)text(c,"-"+damage,d.centerX(),d.centerY()-18-q*15,20,0xffffe3a0);
+            if(special)CombatFx.text(c,p,move,250,243,18,470,0xffffd76b);
         }
         void cutIn(Canvas c){
-            boolean reacting=!reaction.isEmpty()&&progress>=.51f;
+            if(style==4&&progress<.34f)return;
+            boolean reacting=!reaction.isEmpty()&&progress>=(style==4?.73f:.51f);
             Unit u=reacting?(enemySide?allies:enemies)[dst]:(enemySide?enemies:allies)[src];
             if(u==null||u.pilot==null)return;
-            if(!reacting&&progress>.79f&&style!=5)return;
+            if(!reacting&&progress>(style==4?.57f:.79f)&&style!=5)return;
             int accent=(reacting?!enemySide:enemySide)?RED:CYAN;
             String phrase=reacting?reaction:spoken;
             String title=style==5?"PILOT / 退避":reacting?(style==3?"PILOT / 回避成功":"PILOT / REACTION"):style==2?"PILOT / 防御":style==3?"PILOT / 回避":style==4?"PILOT / 必殺技":"PILOT / 攻撃";
