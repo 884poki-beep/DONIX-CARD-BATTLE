@@ -198,12 +198,12 @@ final class MobileBattle {
         if(field==null||!field.battle||!field.isAttachedToWindow()){
             screen(title);battleTitle=(TextView)a.root.getChildAt(1);
             field=new Hangar(true);a.body.addView(field,new LinearLayout.LayoutParams(-1,a.dp(415)));
-            logView=a.text(log,14,a.WHITE);logView.setBackground(a.bg(STEEL,6));a.body.addView(logView);
+            logView=a.text(log,13,a.WHITE);logView.setMaxLines(6);logView.setEllipsize(android.text.TextUtils.TruncateAt.END);logView.setBackground(a.bg(STEEL,6));a.body.addView(logView);
             actions=a.vertical();a.body.addView(actions);
         }else{
             battleTitle.setText("MOBILE BATTLE / "+title);logView.setText(log);field.style=0;field.invalidate();
         }
-        if(finished){actions.removeAllViews();a.button(actions,"ランダム部隊と再戦",this::start);a.button(actions,"編成に戻る",this::formation);a.button(actions,"ホーム",a::home);return;}
+        if(finished){logView.setMaxLines(Integer.MAX_VALUE);logView.setEllipsize(null);actions.removeAllViews();a.button(actions,"ランダム部隊と再戦",this::start);a.button(actions,"編成に戻る",this::formation);a.button(actions,"ホーム",a::home);return;}
         controls();
     }
     void controls(){
