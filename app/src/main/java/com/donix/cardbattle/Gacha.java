@@ -236,7 +236,7 @@ final class Gacha {
         if(edit){
             a.button(a.body,"ガチャ表紙画像を変更",()->pickImage(30,n));
             a.button(a.body,"価格設定："+album(n).optInt("price",200)+" P",()->price(n));
-            a.button(a.body,"＋ このアルバムにカードをまとめて登録",()->a.pickAlbum(n));a.button(a.body,"登録カードをこのアルバムへ移動",()->assign(n));
+            a.button(a.body,"＋ このアルバムにカードをまとめて登録",()->a.pickAlbum(n));a.button(a.body,"＋ 分類を確認しながらカード登録",()->a.pickAlbum(n,false));a.button(a.body,"カード分類を連続修正",()->{int y=a.scrollPosition();a.mobileBattle.classifyAlbum(n,()->{details(n,true);a.restoreScroll(y);});});a.button(a.body,"登録カードをこのアルバムへ移動",()->assign(n));
         }else{a.button(a.body,"ガチャを回す",()->machine(n));a.button(a.body,"アルバム編集",()->details(n,true));}
         ArrayList<Card> p=pool(n);a.label(a.body,edit?"収録カード（編集用）":"所持カード・未入手図鑑",16,a.GOLD);
         for(int i=0;i<p.size();i+=3){
