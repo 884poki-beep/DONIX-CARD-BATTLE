@@ -431,11 +431,13 @@ final class Gacha {
         Button prev=new Button(a);prev.setText("◀");navigation.addView(prev,new LinearLayout.LayoutParams(a.dp(48),a.dp(46)));prev.setOnClickListener(v->carousel.go(-1));
         TextView indicator=a.text("",13,a.TEAL);indicator.setGravity(Gravity.CENTER);navigation.addView(indicator,new LinearLayout.LayoutParams(0,a.dp(46),1));
         Button next=new Button(a);next.setText("▶");navigation.addView(next,new LinearLayout.LayoutParams(a.dp(48),a.dp(46)));next.setOnClickListener(v->carousel.go(1));a.body.addView(navigation);
+        Button single=a.button(a.body,"1連ガチャ / ハンドルを回す",()->{if(!carousel.busy())draw(carousel.selectedName(),carousel.center);});
+        Button ten=a.button(a.body,"10連ガチャ",()->{if(!carousel.busy())drawTen(carousel.selectedName(),carousel.center);});
         carousel.selectionChanged=()->{String name=carousel.selectedName();current=name;lastMachine=name;
             heading.setText("CARD GACHA  /  "+name);price.setText("所持 "+points()+" P  •  "+album(name).optInt("price",200)+" P / 1回");
+            long one=Math.max(0,album(name).optInt("price",200));single.setText("1連ガチャ  "+one+" P");ten.setText("10連ガチャ  "+(one*10L)+" P");
             indicator.setText((carousel.selected+1)+" / "+choices.size()+" 台  •  左右スライド");prev.setEnabled(carousel.selected>0);next.setEnabled(carousel.selected+1<choices.size());};
         carousel.selectionChanged.run();
-        a.button(a.body,"コイン投入・ハンドルを回す",()->{if(!carousel.busy())draw(carousel.selectedName(),carousel.center);});
         a.button(a.body,"ガチャ表紙画像を変更",()->{if(!carousel.busy())pickImage(30,carousel.selectedName(),true);});a.button(a.body,"ガチャ筐体を変更",()->{if(!carousel.busy())chooseMachine(carousel.selectedName(),true);});a.button(a.body,"青・白筐体画像を登録（初回のみ）",()->{if(!carousel.busy())pickImage(36,carousel.selectedName(),true);});if(data.optString("machine").isEmpty())a.button(a.body,"初回のみ：固定筐体画像を登録",()->{if(!carousel.busy())pickImage(31,carousel.selectedName(),true);});
         a.button(a.body,"アルバムを見る",()->{if(!carousel.busy())details(carousel.selectedName(),false);});
         a.button(a.body,"戻る",a::home);
@@ -446,6 +448,75 @@ final class Gacha {
         set(data,"points",before-price);set(owned(),c.id,Math.min(999999,old+1));
         if(!save()){set(data,"points",before);set(owned(),c.id,old);return;}
         drawing=true;playSound(GachaSound.COIN);for(int i=0;i<a.body.getChildCount();i++){View v=a.body.getChildAt(i);if(v instanceof Button)v.setEnabled(false);}m.dispense(c,()->{drawing=false;if(!m.isAttachedToWindow())return;a.screen(old==0?"NEW CARD GET！":"カード GET！");applyBackground(a.root,true);ImageView im=a.photo(c,240,336);LinearLayout.LayoutParams imageParams=new LinearLayout.LayoutParams(-1,a.dp(336));imageParams.gravity=Gravity.CENTER;im.setLayoutParams(imageParams);im.setAlpha(1f);im.setVisibility(View.VISIBLE);a.body.addView(im);im.setOnClickListener(v->a.zoom(c));if(a.cardBitmap(c,240,336)==null){a.label(a.body,"画像を読み込めません。カード画像を再登録してください。",14,a.MUTED);a.button(a.body,"カード画像を再登録",()->a.repairImage(c));}a.label(a.body,c.name+"  "+c.rarity,22,a.GOLD);a.label(a.body,"所持 "+count(c)+" 枚  /  残り "+points()+" P",16,a.TEAL);a.button(a.body,"もう一回",()->machine(n));a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);});
+    }
+    static final class DrawResult{
+        final Card card;final int before,after;
+        DrawResult(Card card,int before,int after){this.card=card;this.before=before;this.after=after;}
+    }
+    void drawTen(String n,MachineView m){
+        if(drawing||m==null||!n.equals(current)||!m.isAttachedToWindow()||(m.getParent() instanceof MachineCarousel&&((MachineCarousel)m.getParent()).busy()))return;
+        if(blue(n)&&m.machineArt==null){a.toast("先に青・白筐体の画像を登録してください");pickImage(36,n,true);return;}
+        ArrayList<Card> pool=pool(n);if(pool.isEmpty()){a.toast("収録カードがありません");return;}
+        long cost=10L*Math.max(0,album(n).optInt("price",200));int before=points();
+        if(cost>before){a.toast("10連には "+cost+" P 必要です");return;}
+        ArrayList<DrawResult> results=new ArrayList<>(10);LinkedHashMap<String,Object> original=new LinkedHashMap<>();
+        // Sample with replacement, then atomically save the entire draw before any reveal.
+        for(int i=0;i<10;i++){Card c=pool.get(a.random.nextInt(pool.size()));if(!original.containsKey(c.id))original.put(c.id,owned().opt(c.id));int old=count(c),next=Math.min(999999,old+1);set(owned(),c.id,next);results.add(new DrawResult(c,old,next));}
+        set(data,"points",before-(int)cost);
+        if(!save()){set(data,"points",before);for(Map.Entry<String,Object> entry:original.entrySet())restoreKey(owned(),entry.getKey(),entry.getValue());return;}
+        drawing=true;playSound(GachaSound.COIN);
+        for(int i=0;i<a.body.getChildCount();i++){View v=a.body.getChildAt(i);if(v instanceof Button)v.setEnabled(false);}
+        m.dispense(results.get(0).card,10,()->{drawing=false;if(m.isAttachedToWindow())showTen(n,results);});
+    }
+    boolean rare(Card c){return c.rarity!=null&&c.rarity.toUpperCase(Locale.ROOT).matches("SR|SSR|UR|LR|PR");}
+    void showTen(String albumName,ArrayList<DrawResult> results){
+        a.screen("10連ガチャ / カード GET！",false);applyBackground(a.root,true);
+        TextView counter=a.text("",20,a.GOLD);counter.setGravity(Gravity.CENTER);a.body.addView(counter);
+        RevealStack stack=new RevealStack();a.body.addView(stack,new LinearLayout.LayoutParams(-1,a.dp(350)));
+        TextView name=a.text("",20,a.WHITE);name.setGravity(Gravity.CENTER);a.body.addView(name);
+        TextView count=a.text("",15,a.TEAL);count.setGravity(Gravity.CENTER);a.body.addView(count);
+        TextView hint=a.text("カードをタップして次のカードへ",14,a.MUTED);hint.setGravity(Gravity.CENTER);a.body.addView(hint);
+        final int[] index={0};final long[] lastTap={0};final Button[] nextButton={null};
+        Runnable display=()->{
+            DrawResult d=results.get(index[0]);counter.setText((index[0]+1)+" / "+results.size()+" 枚");
+            stack.remaining=results.size()-index[0];stack.image=MobileBattle.loadThumbnail(new File(a.store,d.card.id+".jpg").getPath(),d.card.viewRotation,720);stack.invalidate();
+            name.setText(d.card.name+(d.before==0?"   NEW！":"")+(d.card.rarity==null||d.card.rarity.isEmpty()?"":"  "+d.card.rarity));
+            count.setText("所持 "+d.after+" 枚（入手時） / 残り "+points()+" P");
+            if(nextButton[0]!=null)nextButton[0].setText(index[0]+1==results.size()?"結果を見る":"次のカード");
+            hint.setText(index[0]+1==results.size()?"タップして10連結果を表示":"カードをタップして次のカードへ");
+            stack.setContentDescription(d.card.name+"、"+(index[0]+1)+"枚目。タップして次へ");
+            stack.setAlpha(.45f);stack.animate().alpha(1f).setDuration(150).start();
+            playSound(rare(d.card)?GachaSound.RARE:GachaSound.CARD);
+        };
+        Runnable advance=()->{long now=android.os.SystemClock.uptimeMillis();if(now-lastTap[0]<230)return;lastTap[0]=now;if(index[0]+1>=results.size()){showTenSummary(albumName,results);return;}index[0]++;display.run();};
+        stack.setOnClickListener(v->advance.run());nextButton[0]=a.button(a.body,"次のカード",advance);
+        a.button(a.body,"まとめて結果を見る",()->showTenSummary(albumName,results));display.run();
+    }
+    void showTenSummary(String n,ArrayList<DrawResult> results){
+        a.screen("10連ガチャ / RESULT",false);applyBackground(a.root,true);
+        int newCount=0;for(DrawResult d:results)if(d.before==0)newCount++;
+        a.label(a.body,"10枚入手！  NEW "+newCount+" 種類 / 残り "+points()+" P",19,a.GOLD);
+        a.button(a.body,"もう一回（ガチャへ）",()->machine(n));
+        for(int i=0;i<results.size();i++){
+            DrawResult d=results.get(i);LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(5),a.dp(4),a.dp(5),a.dp(4));
+            ImageView image=new ImageView(a);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageBitmap(MobileBattle.loadThumbnail(new File(a.store,d.card.id+".jpg").getPath(),d.card.viewRotation));row.addView(image,new LinearLayout.LayoutParams(a.dp(54),a.dp(72)));image.setOnClickListener(v->a.zoom(d.card));
+            LinearLayout col=a.vertical();row.addView(col,new LinearLayout.LayoutParams(0,-2,1));a.label(col,(i+1)+". "+d.card.name+(d.before==0?"  NEW！":""),15,a.WHITE);a.label(col,"現在の所持 "+count(d.card)+" 枚",13,a.TEAL);a.body.addView(row);
+        }
+        a.button(a.body,"アルバムへ",()->details(n,false));a.button(a.body,"ホーム",a::home);
+    }
+    final class RevealStack extends View{
+        final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);Bitmap image;int remaining=10;
+        RevealStack(){super(a);setClickable(true);}
+        @Override protected void onDraw(Canvas c){
+            super.onDraw(c);float w=getWidth(),h=getHeight(),offset=a.dp(2.5f),layers=Math.max(0,remaining-1);
+            float ratio=image==null?.71f:image.getWidth()/(float)image.getHeight();
+            float cw=Math.min(w-a.dp(44),Math.max(1,h-a.dp(42))*ratio);float ch=cw/Math.max(.2f,ratio);
+            if(ch>h-a.dp(42)){ch=h-a.dp(42);cw=ch*ratio;}if(cw<=0||ch<=0)return;
+            float x=(w-cw-layers*offset)/2,y=(h-ch-layers*offset)/2;
+            for(int i=remaining-1;i>=1;i--){RectF r=new RectF(x+i*offset,y+i*offset,x+cw+i*offset,y+ch+i*offset);paint.setColor(i%2==0?0xffb8c4cc:0xffe3e5df);c.drawRoundRect(r,a.dp(3),a.dp(3),paint);}
+            RectF front=new RectF(x,y,x+cw,y+ch);paint.setColor(Color.WHITE);
+            if(image!=null)c.drawBitmap(image,null,front,paint);else{paint.setColor(0xff213442);c.drawRoundRect(front,a.dp(4),a.dp(4),paint);paint.setColor(Color.WHITE);paint.setTextSize(a.dp(16));paint.setTextAlign(Paint.Align.CENTER);c.drawText("画像なし",front.centerX(),front.centerY(),paint);}
+        }
     }
     void ownedScreen(){leaveBook();a.screen("所持カード");for(Card c:a.cards)if(count(c)>0){LinearLayout r=new LinearLayout(a);ImageView image=a.photo(c,68,96);r.addView(image);image.setOnClickListener(v->a.zoom(c));LinearLayout col=a.vertical();r.addView(col,new LinearLayout.LayoutParams(0,-2,1));a.label(col,c.name+" ×"+count(c),18,a.WHITE);a.label(col,c.series+" / Lv."+level(c)+" / HP "+battleHp(c),14,a.TEAL);Button edit=new Button(a);edit.setText("編集");r.addView(edit,new LinearLayout.LayoutParams(-2,a.dp(48)));edit.setOnClickListener(v->a.ownedEdit(c));a.body.addView(r);r.setOnClickListener(v->a.ownedEdit(c));}a.button(a.body,"戻る",a::home);}
     void merge(byte[] bytes,boolean empty)throws Exception{
@@ -521,7 +592,7 @@ final class Gacha {
         @Override protected void onDetachedFromWindow(){if(slide!=null&&slide.isRunning())slide.cancel();super.onDetachedFromWindow();}
     }
     final class MachineView extends View{
-        final String name;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);float angle;float left,top,scale;float dispenseProgress=-1;MachineCarousel carousel;int offset;Card dispensed;Bitmap dispensedBitmap;android.animation.ValueAnimator dispenser;
+        final String name;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);float angle;float left,top,scale;float dispenseProgress=-1;MachineCarousel carousel;int offset;Card dispensed;Bitmap dispensedBitmap;int dispenseCount=1;android.animation.ValueAnimator dispenser;
         final Bitmap machineArt,coverArt;final boolean blueType;final float artWidth;
         MachineView(String name){super(a);this.name=name;blueType=blue(name);artWidth=blueType?545f:680f;machineArt=blueType?blueMachine():bitmap(data.optString("machine"));coverArt=bitmap(album(name).optString("cover"));setContentDescription("ガチャ筐体。ハンドルをタップしてカードを入手");setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
         void color(int c){p.setColor(c);p.setStyle(Paint.Style.FILL);}
@@ -576,18 +647,21 @@ final class Gacha {
                 dst=new RectF(cx-width/2,cy-height/2,cx+width/2,cy+height/2);
                 int shade=(int)(150*q);rect(c,0,0,artWidth,2048,shade<<24);
             }
+            if(dispenseCount>1){float step=3.8f+(t>=.62f?2f:0);for(int i=dispenseCount-1;i>=1;i--){float d=i*step;round(c,dst.left+d,dst.top+d,dst.right+d,dst.bottom+d,5,i%2==0?0xffb5c0c9:0xffe0e4e5);}}
             if(dispensedBitmap!=null)fit(c,dispensedBitmap,dst);
             else{round(c,dst.left,dst.top,dst.right,dst.bottom,6,0xff213442);txt(c,"CARD",dst.centerX(),dst.centerY(),Math.max(16,(int)(dst.width()/7)),0xffffffff);}
             c.restore();
+            if(dispenseCount>1&&t>=.62f)txt(c,"10 CARDS",artWidth/2,1600,44,0xffffffff);
         }
-        void dispense(Card card,Runnable complete){
-            dispensed=card;dispensedBitmap=a.cardBitmap(card,a.dp(310),a.dp(440));dispenseProgress=0;
+        void dispense(Card card,Runnable complete){dispense(card,1,complete);}
+        void dispense(Card card,int quantity,Runnable complete){
+            dispenseCount=quantity;dispensed=card;dispensedBitmap=quantity>1?MobileBattle.loadThumbnail(new File(a.store,card.id+".jpg").getPath(),card.viewRotation,720):a.cardBitmap(card,a.dp(310),a.dp(440));dispenseProgress=0;
             dispenser=android.animation.ValueAnimator.ofFloat(0f,1f);dispenser.setDuration(2000);
             dispenser.setInterpolator(new android.view.animation.LinearInterpolator());
             dispenser.addUpdateListener(v->{float old=dispenseProgress;dispenseProgress=(Float)v.getAnimatedValue();
                 if(old<.05f&&dispenseProgress>=.05f)playSound(GachaSound.HANDLE);
                 if(old<.29f&&dispenseProgress>=.29f)playSound(GachaSound.CARD);
-                if(old<.83f&&dispenseProgress>=.83f&&card.rarity!=null&&card.rarity.toUpperCase(Locale.ROOT).matches("SR|SSR|UR|LR|PR"))playSound(GachaSound.RARE);
+                if(quantity==1&&old<.83f&&dispenseProgress>=.83f&&card.rarity!=null&&card.rarity.toUpperCase(Locale.ROOT).matches("SR|SSR|UR|LR|PR"))playSound(GachaSound.RARE);
                 angle=360*Math.min(1,dispenseProgress/0.29f);invalidate();});
             dispenser.addListener(new android.animation.AnimatorListenerAdapter(){boolean cancelled;
                 @Override public void onAnimationCancel(android.animation.Animator anim){cancelled=true;}
