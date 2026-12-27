@@ -152,7 +152,7 @@ final class BattleAudio {
         a.button(panel,"BGM試聴 / 停止",()->{if(uri.isEmpty()){a.toast("先にBGMを選択してください");return;}if(battle){if(music!=null&&prepared&&music.isPlaying())pauseMusic();else updateMusic();}else{preview=!preview;if(preview)updateMusic();else{releaseMusic();abandon();}}});
         a.button(panel,"効果音を試聴",()->play(SPECIAL));
         a.button(panel,"BGM設定を解除",()->{if(importingMusic){a.toast("BGMを取り込み中です");return;}String old=uri;uri="";name="";preview=false;releaseMusic();save();new File(a.store,AUDIO_FILE).delete();if(!old.isEmpty()&&!LOCAL.equals(old))try{a.getContentResolver().releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}refreshLabel();});
-        AlertDialog d=new AlertDialog.Builder(a).setTitle("MOBILE BATTLE 音楽・効果音").setView(panel).setPositiveButton("完了",null).create();
+        AlertDialog d=new AlertDialog.Builder(a).setTitle("全バトル共通 BGM・効果音").setView(panel).setPositiveButton("完了",null).create();
         d.setOnDismissListener(x->{musicLabel=null;preview=false;if(!battle){releaseMusic();abandon();}else updateMusic();});d.show();
     }
     void slider(LinearLayout panel,String label,boolean bgm){
