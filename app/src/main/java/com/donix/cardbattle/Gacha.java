@@ -24,7 +24,7 @@ final class Gacha {
         this.a=a;file=new AtomicFile(new File(a.store,"gacha.json"));
         try(FileInputStream in=file.openRead()){data=new JSONObject(new String(a.read(in,64L*1024*1024),"UTF-8"));}catch(FileNotFoundException ignored){}catch(Exception e){a.toast("ガチャデータを読み込めません");}
         initialize();
-        finishAlbumRename();
+        if(finishAlbumRename())finishAlbumDelete();
     }
     private void initialize(){
         try{if(data.optJSONObject("albums")==null)data.put("albums",new JSONObject());
@@ -145,6 +145,7 @@ final class Gacha {
         a.button(a.body,"ホームへ戻る",a::home);
     }
     void list(boolean vending){
+        if(!finishAlbumRename()||!finishAlbumDelete()){a.toast("アルバム変更を保存できません。空き容量を確認してください");return;}
         readingBook=false;if(vending){ArrayList<String> available=names();if(!available.isEmpty()){machine(available.contains(lastMachine)?lastMachine:available.get(0));return;}}a.screen(vending?"ガチャを選ぶ":"アルバム一覧");a.label(a.body,"所持ポイント "+points()+" P",17,a.GOLD);
         if(!vending)a.button(a.body,"＋ アルバムを作成",this::create);
         if(vending&&data.optString("machine").isEmpty())a.button(a.body,"初回のみ：固定筐体画像を登録",()->pickImage(31,null));
@@ -203,7 +204,7 @@ final class Gacha {
         return true;
     }
     void renameAlbum(String oldName){
-        if(!finishAlbumRename()){a.toast("前回の名前変更を保存できません。空き容量を確認してください");return;}
+        if(!finishAlbumRename()||!finishAlbumDelete()){a.toast("前回のアルバム変更を保存できません。空き容量を確認してください");return;}
         EditText input=new EditText(a);input.setSingleLine(true);input.setText(oldName);input.selectAll();
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle("アルバム名を変更").setMessage("カード・表紙画像・価格・所持枚数・育成記録を引き継ぎます。").setView(input)
             .setPositiveButton("変更",null).setNegativeButton("戻る",null).create();
@@ -228,9 +229,67 @@ final class Gacha {
         }));
         dialog.show();
     }
+    // Persist intent first; apply collection changes before removing image files.
+    // Replaying this journal after an interrupted write is idempotent.
+    private boolean finishAlbumDelete(){
+        JSONObject job=data.optJSONObject("pendingAlbumDelete");if(job==null)return true;
+        String n=job.optString("name"),destination=job.optString("destination");
+        boolean erase=job.optBoolean("erase");
+        JSONArray array=job.optJSONArray("ids");
+        if(n.isEmpty()||array==null||(!erase&&(destination.isEmpty()||destination.equals(n))))return false;
+        HashSet<String> ids=new HashSet<>();for(int i=0;i<array.length();i++){String id=array.optString(i);if(id.matches("[a-f0-9-]{36}"))ids.add(id);}
+        ArrayList<Card> before=new ArrayList<>(a.cards);ArrayList<Card> moved=new ArrayList<>();
+        if(erase)a.cards.removeIf(c->ids.contains(c.id)&&n.equals(c.series));
+        else for(Card c:a.cards)if(ids.contains(c.id)&&n.equals(c.series)){c.series=destination;moved.add(c);}
+        if(!a.save()){if(erase){a.cards.clear();a.cards.addAll(before);}else for(Card c:moved)c.series=n;return false;}
+        albums().remove(n);
+        if(!erase&&!ids.isEmpty())album(destination);
+        if(erase){
+            // Only remove IDs no longer present in the saved collection.
+            for(Card c:a.cards)ids.remove(c.id);
+            for(String id:ids){owned().remove(id);growth().remove(id);}
+            removeDeletedFromFormation(data,"mobileAllFormation",ids);
+            Iterator<String> keys=albums().keys();while(keys.hasNext()){JSONObject settings=albums().optJSONObject(keys.next());if(settings!=null)removeDeletedFromFormation(settings,"mobileFormation",ids);}
+            for(String id:ids){File f=new File(a.store,id+".jpg");if(f.exists()&&!f.delete()){a.toast("画像ファイルを削除できません");return false;}}
+        }
+        data.remove("pendingAlbumDelete");
+        if(!save()){set(data,"pendingAlbumDelete",job);return false;}
+        if(n.equals(current))current=null;if(n.equals(lastMachine))lastMachine=null;if(n.equals(pendingCover))pendingCover=null;
+        cache.clear();clearShortcut();readingBook=false;return true;
+    }
+    private void removeDeletedFromFormation(JSONObject owner,String key,Set<String> ids){
+        JSONArray arr=owner.optJSONArray(key);if(arr==null)return;
+        for(int i=0;i<arr.length();i++){JSONObject slot=arr.optJSONObject(i);if(slot==null)continue;for(String role:new String[]{"mech","pilot"})if(ids.contains(slot.optString(role)))set(slot,role,"");}
+    }
+    void deleteAlbum(String n){
+        if(!finishAlbumRename()||!finishAlbumDelete()){a.toast("前回のアルバム変更を保存できません");return;}
+        if(!names().contains(n))return;
+        int total=pool(n).size();String destination=n.equals("未分類")?"未分類（移動）":"未分類";
+        if(total==0){confirmAlbumDelete(n,true,destination);return;}
+        new AlertDialog.Builder(a).setTitle("アルバムを削除")
+            .setMessage(n+"\n登録カード "+total+" 種類\n削除方法を選択してください。")
+            .setPositiveButton("カードも削除",(d,w)->confirmAlbumDelete(n,true,destination))
+            .setNeutralButton("カードを残す",(d,w)->confirmAlbumDelete(n,false,destination))
+            .setNegativeButton("取消",null).show();
+    }
+    private void confirmAlbumDelete(String n,boolean erase,String destination){
+        int total=pool(n).size();
+        String message=erase?n+" を削除します。\n収録カード "+total+" 種類の画像・所持枚数・育成・戦績も削除されます。\nバックアップがなければ元に戻せません。":n+" を削除し、収録カード "+total+" 種類を「"+destination+"」へ移動します。画像・所持枚数・育成・戦績は残ります。";
+        new AlertDialog.Builder(a).setTitle(erase?"完全削除の確認":"アルバムのみ削除の確認")
+            .setMessage(message+"\nアルバム表紙・ガチャ表紙・価格・専用編成は削除されます。")
+            .setNegativeButton("取消",null).setPositiveButton("削除する",(d,w)->{
+                if(!finishAlbumRename()||!finishAlbumDelete())return;
+                JSONArray ids=new JSONArray();for(Card c:pool(n))ids.put(c.id);
+                JSONObject job=new JSONObject();set(job,"name",n);set(job,"erase",erase);set(job,"destination",destination);set(job,"ids",ids);set(data,"pendingAlbumDelete",job);
+                if(!save()){data.remove("pendingAlbumDelete");return;}
+                if(finishAlbumDelete()){a.toast("アルバムを削除しました");list(false);}
+                else{a.toast("削除処理の保存が未完了です。次回起動時に再試行します");a.home();}
+            }).show();
+    }
     void details(String n,boolean edit){
         readingBook=false;current=n;if(!edit){closedBook(n);return;}a.screen(n+"  •  アルバム編集");
         a.button(a.body,"アルバム名を変更",()->renameAlbum(n));
+        Button remove=a.button(a.body,"アルバムを削除",()->deleteAlbum(n));remove.setTextColor(0xffff8c85);
         a.button(a.body,"ガチャ筐体："+machineLabel(n),()->chooseMachine(n,false));if(blue(n)&&blueMachine()==null)a.button(a.body,"青・白筐体画像を初回登録",()->pickImage(36,n));
         a.label(a.body,"アルバム表紙",16,a.GOLD);a.body.addView(new AlbumCover(n),new LinearLayout.LayoutParams(-1,a.dp(250)));a.button(a.body,"アルバム表紙を登録・変更",()->pickImage(33,n));a.button(a.body,"標準表紙に戻す",()->{album(n).remove("albumCover");cache.clear();save();details(n,true);});a.label(a.body,"ガチャ表紙画像（アルバム表紙とは別）",16,a.GOLD);ImageView jacket=new ImageView(a);jacket.setScaleType(ImageView.ScaleType.FIT_CENTER);jacket.setImageBitmap(bitmap(album(n).optString("cover")));a.body.addView(jacket,new LinearLayout.LayoutParams(-1,a.dp(160)));
         if(edit){
