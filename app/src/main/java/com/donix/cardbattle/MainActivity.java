@@ -24,8 +24,8 @@ public class MainActivity extends Activity {
     void home(){if(mobileBattle!=null)mobileBattle.cancel();if(battleGame!=null)battleGame.cancel();editReturnAction=null;editReturnAlbum=null;transferring=false;gacha.leaveBook();gacha.clearShortcut();screen("COLLECTION  •  "+cards.size()+" 枚登録");label(body,"所持ポイント "+gacha.points()+" P",16,GOLD);button(body,"ガチャを回す",()->gacha.list(true));button(body,"アルバム",()->gacha.list(false));button(body,"所持カード",()->gacha.ownedScreen());button(body,"⚔ CPU対戦",()->battleGame.selectCpu());button(body,"DONIX MOBILE BATTLE（機体＋パイロット）",()->mobileBattle.menu());button(body,"バトルタワー（100階）",()->battleGame.towerMenu());button(body,"カード育成・限界突破",()->battleGame.selectTraining());button(body,"バックアップ / 復元",this::backupMenu);button(body,"リセット設定",()->gacha.resetMenu());button(body,"背景画像設定",()->gacha.backgroundSettings());button(body,"ガチャ効果音設定",()->gacha.soundSettings());button(body,"登録カード検索・編集",this::registeredAlbumPicker);if(cards.isEmpty())label(body,"アルバムを作成し、カードをまとめて登録してください。",16,MUTED);}
     void registeredAlbumPicker(){registeredAlbum=null;filter="";page=0;gacha.registeredAlbumPicker();}
     void openRegisteredAlbum(String album){registeredAlbum=album;filter="";page=0;registeredCards();}
-    void registeredCards(){if(registeredAlbum==null){registeredAlbumPicker();return;}gacha.leaveBook();screen("登録カード検索・編集 / "+registeredAlbum);registeredListActive=true;int total=0;for(Card c:cards)if(registeredAlbum.equals(c.series))total++;label(body,"登録 "+total+" 枚"+(filter.isEmpty()?"":" / 検索："+filter),15,GOLD);button(body,"このアルバム内を名前で検索",()->{EditText e=new EditText(this);e.setText(filter);new AlertDialog.Builder(this).setTitle(registeredAlbum+" 内を検索").setView(e).setPositiveButton("検索",(d,w)->{filter=e.getText().toString().trim();page=0;registeredCards();}).setNegativeButton("解除",(d,w)->{filter="";page=0;registeredCards();}).show();});button(body,"アルバム選択へ戻る",this::registeredAlbumPicker);
-        ArrayList<Card> visible=new ArrayList<>();for(Card c:cards)if(registeredAlbum.equals(c.series)&&(filter.isEmpty()||c.name.toLowerCase(Locale.ROOT).contains(filter.toLowerCase(Locale.ROOT))))visible.add(c);if(visible.isEmpty())label(body,filter.isEmpty()?"登録カードがありません。":"該当するカードがありません。",15,MUTED);page=Math.max(0,Math.min(page,Math.max(0,(visible.size()-1)/30)));if(visible.size()>30){label(body,"ページ "+(page+1)+" / "+((visible.size()+29)/30),14,TEAL);if(page>0)button(body,"前の30枚",()->{page--;registeredCards();});}for(Card c:visible.subList(Math.min(page*30,visible.size()),Math.min((page+1)*30,visible.size()))){LinearLayout r=new LinearLayout(this);r.setPadding(dp(6),dp(6),dp(6),dp(6));r.setGravity(Gravity.CENTER_VERTICAL);r.setBackground(bg(PANEL,8));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.setMargins(0,dp(5),0,dp(5));body.addView(r,rp);r.addView(photo(c,68,96));LinearLayout col=vertical();r.addView(col,new LinearLayout.LayoutParams(0,-2,1));label(col,c.name,18,WHITE);label(col,c.series+" / 所持 "+gacha.count(c)+" / 勝利 "+c.wins,13,MUTED);label(col,"Lv."+gacha.level(c)+" / HP "+gacha.battleHp(c)+" / 攻撃 "+gacha.battleAttack(c),14,TEAL);r.setOnClickListener(v->editFrom(c,this::registeredCards));}if((page+1)*30<visible.size())button(body,"次の30枚",()->{page++;registeredCards();});
+    void registeredCards(){if(registeredAlbum==null){registeredAlbumPicker();return;}gacha.leaveBook();screen("登録カード検索・編集 / "+registeredAlbum);registeredListActive=true;int total=0;for(Card c:cards)if(registeredAlbum.equals(c.series))total++;label(body,"登録 "+total+" 枚"+(filter.isEmpty()?"":" / 検索："+filter),15,GOLD);button(body,"このアルバム内を名前で検索",()->{EditText e=new EditText(this);e.setText(filter);new AlertDialog.Builder(this).setTitle(registeredAlbum+" 内を検索").setView(e).setPositiveButton("検索",(d,w)->{filter=e.getText().toString().trim();page=0;registeredCards();}).setNegativeButton("解除",(d,w)->{filter="";page=0;registeredCards();}).show();});button(body,"カード分類を連続修正",()->{int y=scrollPosition();mobileBattle.classifyAlbum(registeredAlbum,()->{registeredCards();restoreScroll(y);});});button(body,"アルバム選択へ戻る",this::registeredAlbumPicker);
+        ArrayList<Card> visible=new ArrayList<>();for(Card c:cards)if(registeredAlbum.equals(c.series)&&(filter.isEmpty()||c.name.toLowerCase(Locale.ROOT).contains(filter.toLowerCase(Locale.ROOT))))visible.add(c);if(visible.isEmpty())label(body,filter.isEmpty()?"登録カードがありません。":"該当するカードがありません。",15,MUTED);page=Math.max(0,Math.min(page,Math.max(0,(visible.size()-1)/30)));if(visible.size()>30){label(body,"ページ "+(page+1)+" / "+((visible.size()+29)/30),14,TEAL);if(page>0)button(body,"前の30枚",()->{page--;registeredCards();});}for(Card c:visible.subList(Math.min(page*30,visible.size()),Math.min((page+1)*30,visible.size()))){LinearLayout r=new LinearLayout(this);r.setPadding(dp(6),dp(6),dp(6),dp(6));r.setGravity(Gravity.CENTER_VERTICAL);r.setBackground(bg(PANEL,8));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.setMargins(0,dp(5),0,dp(5));body.addView(r,rp);r.addView(photo(c,68,96));LinearLayout col=vertical();r.addView(col,new LinearLayout.LayoutParams(0,-2,1));label(col,c.name,18,WHITE);label(col,c.series+" / 所持 "+gacha.count(c)+" / 勝利 "+c.wins,13,MUTED);label(col,"種別："+MobileRules.LABELS[MobileRules.type(c)],13,TEAL);label(col,"Lv."+gacha.level(c)+" / HP "+gacha.battleHp(c)+" / 攻撃 "+gacha.battleAttack(c),14,TEAL);r.setOnClickListener(v->editFrom(c,this::registeredCards));}if((page+1)*30<visible.size())button(body,"次の30枚",()->{page++;registeredCards();});
     }
     Bitmap rotateCard(Bitmap b,int angle){if(b==null||angle%360==0)return b;Matrix matrix=new Matrix();matrix.postRotate(angle);return Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),matrix,true);}
     Bitmap cleanCardBitmap(Card c,int w,int h){Bitmap b=rawCardBitmap(c,w,h);if(b==null)return null;try{return CardImage.trim(b);}catch(RuntimeException e){return b;}}
@@ -41,7 +41,8 @@ public class MainActivity extends Activity {
     void recognizeCard(Bitmap b,CardCallback done){
         recognizer.process(InputImage.fromBitmap(b,0)).addOnSuccessListener(t->{Card c=CardRules.parse(t.getText());done.accept(c);}).addOnFailureListener(e->done.accept(new Card()));
     }
-    void pickAlbum(String album){importAlbum=album;batchAuto=true;editReturnAlbum=album;gacha.leaveBook();pick();}
+    void pickAlbum(String album){pickAlbum(album,true);}
+    void pickAlbum(String album,boolean automatic){importAlbum=album;batchAuto=automatic;editReturnAlbum=album;gacha.leaveBook();pick();}
     void pick(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);startActivityForResult(i,10);}
     void albumEdit(Card c,String album){editFrom(c,()->gacha.details(album,true));}
     void ownedEdit(Card c){editFrom(c,gacha::ownedScreen);}
@@ -66,16 +67,25 @@ public class MainActivity extends Activity {
         button(body,"カードの向き・横向き鑑賞設定",()->showCard(c,()->{Bitmap b=cardBitmap(c,dp(150),dp(210));if(b!=null)im.setImageBitmap(b);}));
         EditText n=field("名前",draft.name,false),series=field("アルバム",draft.series,false);
         if(fresh&&importAlbum!=null)series.setEnabled(false);else button(body,"収録アルバムを選択",()->gacha.chooseAlbum(series));
+        final int[] chosenType={c.mobileType};
+        Button type=button(body,"",()->{});
+        Runnable refreshType=()->{
+            Card preview=new Card();preview.name=val(n);preview.series=fresh&&importAlbum!=null?importAlbum:val(series);preview.raw=draft.raw;preview.mobileType=chosenType[0];
+            type.setText("カード種別："+(chosenType[0]==0?"自動（"+MobileRules.LABELS[MobileRules.type(preview)]+"）":MobileRules.LABELS[chosenType[0]]));
+        };
+        type.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("機体・パイロットの分類").setSingleChoiceItems(MobileRules.LABELS,chosenType[0],(d,w)->{chosenType[0]=w;refreshType.run();d.dismiss();}).setNegativeButton("戻る",null).show());
+        android.text.TextWatcher typeWatcher=new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){refreshType.run();}public void afterTextChanged(android.text.Editable e){}};
+        n.addTextChangedListener(typeWatcher);series.addTextChangedListener(typeWatcher);refreshType.run();
         label(body,"HP・攻撃力はレベルに応じて自動設定。必殺技はLv.5から5レベルごとに習得します。",14,MUTED);
         button(body,"保存",()->{
             if(val(n).isEmpty()){toast("カード名を入力してください");return;}
             c.name=val(n);c.series=fresh&&importAlbum!=null?importAlbum:val(series).isEmpty()?"未分類":val(series);
+            int oldType=c.mobileType;c.mobileType=chosenType[0];
             if(fresh)c.skillTheme="";GrowthRules.init(c);
-            if(fresh)cards.add(c);if(!save()){if(fresh)cards.remove(c);return;}
+            if(fresh)cards.add(c);if(!save()){c.mobileType=oldType;if(fresh)cards.remove(c);return;}
             if(fresh){batchSaved++;continueImport();}else afterCardEdit();
         });
         if(!fresh){
-            Button type=button(body,"カード種別："+MobileRules.LABELS[MobileRules.type(c)],()->{});type.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("機体・パイロットの分類").setSingleChoiceItems(MobileRules.LABELS,Math.max(0,Math.min(3,c.mobileType)),(d,w)->{int old=c.mobileType;c.mobileType=w;if(!save())c.mobileType=old;type.setText("カード種別："+MobileRules.LABELS[MobileRules.type(c)]);d.dismiss();}).setNegativeButton("戻る",null).show());
             button(body,"カード画像を再登録（所持枚数維持）",()->repairImage(c));
             button(body,"カードを削除",()->confirmDelete(c,this::afterCardEdit,()->{if(gacha.count(c)>0)im.clearColorFilter();}));
         }
