@@ -9,6 +9,8 @@ import android.provider.OpenableColumns;
 import android.database.Cursor;
 import android.widget.*;
 import java.io.*;
+import org.json.*;
+import android.util.AtomicFile;
 import java.util.Random;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
@@ -17,6 +19,9 @@ import java.util.concurrent.ExecutorService;
 final class BattleAudio {
     static final int ATTACK=0,BEAM=1,SLASH=2,GUARD=3,DODGE=4,SPECIAL=5,HIT=6,DESTROY=7,START=8,WIN=9,STOP=10,LOSE=11;
     static final int PICK_MUSIC=37, RATE=22050;
+    static final String AUDIO_JSON="battle_audio.json", AUDIO_FILE="mobile_bgm.bin", LOCAL="local";
+    static final long MAX_MUSIC=200L*1024*1024;
+    boolean importingMusic;
     final MainActivity a;final SharedPreferences prefs;
     final Handler main=new Handler(Looper.getMainLooper());final ExecutorService worker=Executors.newSingleThreadExecutor();
     final int[] samples=new int[12];final boolean[] ready=new boolean[12];
@@ -31,9 +36,58 @@ final class BattleAudio {
         this.a=a;prefs=a.getSharedPreferences("mobile_battle_audio",Context.MODE_PRIVATE);
         bgmVolume=clamp(prefs.getInt("bgmVolume",55));seVolume=clamp(prefs.getInt("seVolume",80));uri=prefs.getString("uri","");name=prefs.getString("name","");
         manager=(AudioManager)a.getSystemService(Context.AUDIO_SERVICE);
+        if(new File(a.store,AUDIO_JSON).isFile())reloadFromStore();
     }
     int clamp(int x){return Math.max(0,Math.min(100,x));}
-    void save(){prefs.edit().putInt("bgmVolume",bgmVolume).putInt("seVolume",seVolume).putString("uri",uri).putString("name",name).apply();}
+    void save(){
+        prefs.edit().putInt("bgmVolume",bgmVolume).putInt("seVolume",seVolume).putString("uri",uri).putString("name",name).apply();
+        // Legacy external URIs remain in preferences until a new import or restore.
+        if(uri.isEmpty()||LOCAL.equals(uri))try{writeAtomic(new File(a.store,AUDIO_JSON),backupSettings());}catch(Exception e){a.toast("音量設定を保存できません");}
+    }
+    byte[] backupSettings()throws Exception{return new JSONObject().put("bgmVolume",bgmVolume).put("seVolume",seVolume).put("name",name).put("hasBgm",!uri.isEmpty()).toString().getBytes("UTF-8");}
+    boolean hasMusic(){return !uri.isEmpty();}
+    static void writeAtomic(File f,byte[] bytes)throws IOException{
+        AtomicFile af=new AtomicFile(f);FileOutputStream out=null;try{out=af.startWrite();out.write(bytes);af.finishWrite(out);}catch(IOException e){if(out!=null)af.failWrite(out);throw e;}
+    }
+    static JSONObject readSettings(File dir)throws Exception{
+        try(InputStream in=new AtomicFile(new File(dir,AUDIO_JSON)).openRead()){
+            ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1){if(out.size()+n>65536)throw new IOException("Audio settings too large");out.write(b,0,n);}
+            JSONObject j=new JSONObject(out.toString("UTF-8"));
+            if(!j.has("hasBgm")||!j.has("bgmVolume")||!j.has("seVolume"))throw new IOException("Invalid audio settings");
+            return j;
+        }
+    }
+    static void validateBackup(File dir)throws Exception{
+        File meta=new File(dir,AUDIO_JSON),track=new File(dir,AUDIO_FILE);
+        if(!meta.exists()){if(track.exists())throw new IOException("Missing audio settings");return;}
+        JSONObject j=readSettings(dir);boolean has=j.getBoolean("hasBgm");
+        if(has!=track.isFile()||(has&&(track.length()==0||track.length()>MAX_MUSIC)))throw new IOException("Invalid BGM data");
+    }
+    void reloadFromStore(){
+        stopBattle();bgmVolume=55;seVolume=80;uri="";name="";
+        if(new File(a.store,AUDIO_JSON).isFile())try{JSONObject j=readSettings(a.store);bgmVolume=clamp(j.optInt("bgmVolume",55));seVolume=clamp(j.optInt("seVolume",80));if(j.optBoolean("hasBgm")&&new File(a.store,AUDIO_FILE).isFile()){uri=LOCAL;name=j.optString("name","BGM");}}catch(Exception ignored){}
+        prefs.edit().putInt("bgmVolume",bgmVolume).putInt("seVolume",seVolume).putString("uri",uri).putString("name",name).apply();refreshLabel();
+    }
+    File musicForBackup()throws Exception{
+        if(uri.isEmpty())return null;
+        if(LOCAL.equals(uri)){File f=new File(a.store,AUDIO_FILE);if(!f.isFile()||f.length()==0||f.length()>MAX_MUSIC)throw new IOException("BGM missing");return f;}
+        // For settings from v0.5.4, package the actual source bytes, not an unusable URI.
+        File tmp=File.createTempFile("bgm-backup-",".bin",a.getCacheDir());
+        try(InputStream in=a.getContentResolver().openInputStream(Uri.parse(uri));OutputStream out=new FileOutputStream(tmp)){
+            if(in==null)throw new IOException("BGM missing");a.copy(in,out,MAX_MUSIC);
+        }catch(Exception e){tmp.delete();throw e;}
+        if(tmp.length()==0){tmp.delete();throw new IOException("BGM empty");}return tmp;
+    }
+    static void copyAtomic(MainActivity a,InputStream in,File target)throws IOException{
+        if(in==null)throw new IOException("Missing audio file");AtomicFile af=new AtomicFile(target);FileOutputStream out=null;
+        try{out=af.startWrite();a.copy(in,out,MAX_MUSIC);if(out.getChannel().position()==0)throw new IOException("Empty BGM");af.finishWrite(out);}catch(IOException e){if(out!=null)af.failWrite(out);throw e;}
+    }
+    boolean addBackup(File staged)throws Exception{
+        if(!new File(staged,AUDIO_JSON).isFile()||hasMusic())return false;
+        JSONObject j=readSettings(staged);
+        if(j.optBoolean("hasBgm"))try(InputStream in=new FileInputStream(new File(staged,AUDIO_FILE))){copyAtomic(a,in,new File(a.store,AUDIO_FILE));}
+        writeAtomic(new File(a.store,AUDIO_JSON),j.toString().getBytes("UTF-8"));return true;
+    }
     void prepare(){
         if(closed||pool!=null||loading)return;loading=true;
         worker.execute(()->{
@@ -61,25 +115,33 @@ final class BattleAudio {
     void pauseMusic(){if(music!=null&&prepared)try{if(music.isPlaying())music.pause();}catch(Exception ignored){}}
     void releaseMusic(){MediaPlayer p=music;music=null;prepared=false;if(p!=null){try{p.release();}catch(Exception ignored){}}}
     void updateMusic(){
-        if(!wantAudio()||uri.isEmpty()||bgmVolume==0){pauseMusic();return;}
+        if(importingMusic||!wantAudio()||uri.isEmpty()||bgmVolume==0){pauseMusic();return;}
         if(!acquire())return;
         if(music!=null){if(prepared)try{music.setVolume(bgmVolume/100f,bgmVolume/100f);if(!music.isPlaying())music.start();}catch(Exception e){releaseMusic();}return;}
         try{MediaPlayer p=new MediaPlayer();music=p;
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-            p.setDataSource(a,Uri.parse(uri));p.setLooping(true);
+            if(LOCAL.equals(uri))p.setDataSource(new File(a.store,AUDIO_FILE).getAbsolutePath());else p.setDataSource(a,Uri.parse(uri));p.setLooping(true);
             p.setOnPreparedListener(m->{if(m!=music)return;prepared=true;updateMusic();});
             p.setOnErrorListener((m,w,e)->{if(m==music){releaseMusic();a.toast("BGMを再生できません。音楽ファイルを選び直してください");}return true;});p.prepareAsync();
         }catch(Exception e){releaseMusic();a.toast("BGMを開けません。音楽ファイルを選び直してください");}
     }
-    void select(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("audio/*");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);a.startActivityForResult(i,PICK_MUSIC);}
+    void select(){if(importingMusic){a.toast("BGMを取り込み中です");return;}Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("audio/*");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);a.startActivityForResult(i,PICK_MUSIC);}
     void receive(Intent result){
-        Uri u=result.getData();if(u==null)return;
-        try{a.getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception e){a.toast("音楽ファイルの継続アクセスを許可できません");return;}
-        String next=u.toString(),title="選択した音楽";
-        try(Cursor c=a.getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&!c.isNull(0))title=c.getString(0);}catch(Exception ignored){}
-        String old=uri;releaseMusic();uri=next;name=title;save();
-        if(!old.isEmpty()&&!old.equals(next))try{a.getContentResolver().releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
-        refreshLabel();a.toast("BGMを設定しました");updateMusic();
+        Uri u=result.getData();if(u==null||importingMusic)return;
+        importingMusic=true;releaseMusic();a.toast("BGMファイルを取り込み中");
+        worker.execute(()->{
+            String title="選択した音楽";
+            try(Cursor c=a.getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&!c.isNull(0))title=c.getString(0);}catch(Exception ignored){}
+            File temp=null;try{
+                temp=File.createTempFile("bgm-import-",".bin",a.getCacheDir());
+                try(InputStream in=a.getContentResolver().openInputStream(u);OutputStream out=new FileOutputStream(temp)){if(in==null)throw new IOException("Missing source");a.copy(in,out,MAX_MUSIC);}
+                if(temp.length()==0)throw new IOException("Empty BGM");
+                MediaMetadataRetriever probe=new MediaMetadataRetriever();try{probe.setDataSource(temp.getPath());if(!"yes".equalsIgnoreCase(probe.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)))throw new IOException("No audio");}finally{probe.release();}
+                try(InputStream in=new FileInputStream(temp)){copyAtomic(a,in,new File(a.store,AUDIO_FILE));}
+                final String label=title;main.post(()->{importingMusic=false;uri=LOCAL;name=label;save();if(!closed){refreshLabel();a.toast("BGMを保存しました（バックアップ対象）");updateMusic();}});
+            }catch(Exception e){main.post(()->{importingMusic=false;if(!closed){a.toast("BGMを取り込めません。対応音楽形式・200MB以内をご確認ください");updateMusic();}});}
+            finally{if(temp!=null)temp.delete();}
+        });
     }
     void refreshLabel(){if(musicLabel!=null)musicLabel.setText(uri.isEmpty()?"BGM：未設定":"BGM："+name);}
     void settings(){
@@ -89,7 +151,7 @@ final class BattleAudio {
         slider(panel,"BGM音量",true);slider(panel,"効果音音量",false);
         a.button(panel,"BGM試聴 / 停止",()->{if(uri.isEmpty()){a.toast("先にBGMを選択してください");return;}if(battle){if(music!=null&&prepared&&music.isPlaying())pauseMusic();else updateMusic();}else{preview=!preview;if(preview)updateMusic();else{releaseMusic();abandon();}}});
         a.button(panel,"効果音を試聴",()->play(SPECIAL));
-        a.button(panel,"BGM設定を解除",()->{String old=uri;uri="";name="";preview=false;releaseMusic();save();if(!old.isEmpty())try{a.getContentResolver().releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}refreshLabel();});
+        a.button(panel,"BGM設定を解除",()->{if(importingMusic){a.toast("BGMを取り込み中です");return;}String old=uri;uri="";name="";preview=false;releaseMusic();save();new File(a.store,AUDIO_FILE).delete();if(!old.isEmpty()&&!LOCAL.equals(old))try{a.getContentResolver().releasePersistableUriPermission(Uri.parse(old),Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}refreshLabel();});
         AlertDialog d=new AlertDialog.Builder(a).setTitle("MOBILE BATTLE 音楽・効果音").setView(panel).setPositiveButton("完了",null).create();
         d.setOnDismissListener(x->{musicLabel=null;preview=false;if(!battle){releaseMusic();abandon();}else updateMusic();});d.show();
     }
