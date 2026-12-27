@@ -89,14 +89,15 @@ final class MobileBattle {
     }
     String artKey(Card c){return c.id+":"+c.viewRotation;}
     Bitmap cachedImage(Card c){return c==null?null:art.get(artKey(c));}
-    static Bitmap loadThumbnail(String path,int angle){
+    static Bitmap loadThumbnail(String path,int angle){return loadThumbnail(path,angle,320);}
+    static Bitmap loadThumbnail(String path,int angle,int maxSide){
         try{
             BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(path,o);
             if(o.outWidth<1||o.outHeight<1)return null;
-            o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/(o.inSampleSize*2)>=240)o.inSampleSize*=2;
+            o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/(o.inSampleSize*2)>=Math.max(1,maxSide*3/4))o.inSampleSize*=2;
             o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.ARGB_8888;
             Bitmap b=BitmapFactory.decodeFile(path,o);if(b==null)return null;
-            float k=Math.min(1f,320f/Math.max(b.getWidth(),b.getHeight()));
+            float k=Math.min(1f,(float)maxSide/Math.max(b.getWidth(),b.getHeight()));
             if(k<1)b=Bitmap.createScaledBitmap(b,Math.max(1,Math.round(b.getWidth()*k)),Math.max(1,Math.round(b.getHeight()*k)),true);
             b=CardImage.trim(b);
             if(angle%360!=0){Matrix matrix=new Matrix();matrix.postRotate(angle);b=Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),matrix,true);}
