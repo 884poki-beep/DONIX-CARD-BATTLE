@@ -138,21 +138,47 @@ final class MobileBattle {
         list.removeIf(c->{for(int j=0;j<SLOTS;j++)if(j!=index&&group[j]!=null&&group[j].id.equals(c.id))return true;return false;});
         picker((index+1)+"番 "+MobileRules.LABELS[kind]+"を選択",list,true,c->{group[index]=c;saveFormation();formation();});
     }
+    void previewCard(Card c,Runnable choose){
+        if(c==null)return;
+        LinearLayout panel=a.vertical();panel.setPadding(a.dp(6),a.dp(4),a.dp(6),a.dp(4));
+        ImageView image=new ImageView(a);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setBackgroundColor(0xff10191e);
+        int height=Math.min(a.dp(480),Math.round(a.getResources().getDisplayMetrics().heightPixels*.53f));
+        panel.addView(image,new LinearLayout.LayoutParams(-1,height));Bitmap thumbnail=cachedImage(c);
+        if(thumbnail!=null)image.setImageBitmap(thumbnail);else image.setImageResource(android.R.drawable.ic_menu_gallery);
+        a.label(panel,c.series+" / "+MobileRules.LABELS[typeOf(c)]+" / Lv."+a.gacha.level(c),15,CYAN);
+        a.label(panel,"HP "+a.gacha.battleHp(c)+"　攻撃 "+a.gacha.battleAttack(c)+"　所持 "+a.gacha.count(c)+" 枚",14,a.GOLD);
+        AlertDialog.Builder builder=new AlertDialog.Builder(a).setTitle(c.name).setView(panel).setNegativeButton("戻る",null);
+        if(choose!=null)builder.setPositiveButton("このカードを編成",(d,w)->choose.run());
+        AlertDialog dialog=builder.create();dialog.show();
+        final String path=new File(a.store,c.id+".jpg").getPath();final int angle=c.viewRotation;
+        if(!previewWorker.isShutdown())previewWorker.execute(()->{Bitmap full=loadThumbnail(path,angle,1000);main.post(()->{if(dialog.isShowing()&&full!=null)image.setImageBitmap(full);});});
+    }
+    void pickerArt(Card c,ImageView im,int generation){
+        String key=artKey(c);im.setTag(key);Bitmap b=art.get(key);if(b!=null){im.setImageBitmap(b);return;}
+        im.setImageResource(android.R.drawable.ic_menu_gallery);
+        final String path=new File(a.store,c.id+".jpg").getPath();final int angle=c.viewRotation;
+        if(pickerWorker.isShutdown())return;
+        pickerWorker.execute(()->{
+            Bitmap result=art.get(key);if(result==null)result=loadThumbnail(path,angle,480);
+            final Bitmap loaded=result;main.post(()->{if(generation!=pickerGeneration||loaded==null)return;art.put(key,loaded);if(key.equals(im.getTag()))im.setImageBitmap(loaded);});
+        });
+    }
     interface Pick{void choose(Card c);}
     void picker(String title,ArrayList<Card> list,boolean clear,Pick pick){picker(title,list,clear,pick,false,null);}
     void picker(String title,ArrayList<Card> list,boolean clear,Pick pick,boolean continuous,Runnable onClose){
+        final int generation=++pickerGeneration;pickerWorker.getQueue().clear();
         LinearLayout panel=a.vertical();panel.setPadding(a.dp(8),a.dp(4),a.dp(8),a.dp(4));
         EditText search=new EditText(a);search.setSingleLine(true);search.setHint("カード名で検索");panel.addView(search);
-        ListView items=new ListView(a);panel.addView(items,new LinearLayout.LayoutParams(-1,a.dp(350)));
+        ListView items=new ListView(a);int listHeight=Math.min(a.dp(460),Math.round(a.getResources().getDisplayMetrics().heightPixels*.55f));panel.addView(items,new LinearLayout.LayoutParams(-1,listHeight));
         ArrayList<Card> filtered=new ArrayList<>(list);
         BaseAdapter adapter=new BaseAdapter(){
             public int getCount(){return filtered.size();}public Object getItem(int n){return filtered.get(n);}public long getItemId(int n){return n;}
             public View getView(int n,View old,android.view.ViewGroup parent){Card c=filtered.get(n);LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(a.dp(4),a.dp(4),a.dp(4),a.dp(4));
-                ImageView im=new ImageView(a);im.setScaleType(ImageView.ScaleType.FIT_CENTER);im.setImageBitmap(image(c));if(!owned(c)){ColorMatrix cm=new ColorMatrix();cm.setSaturation(0);im.setColorFilter(new ColorMatrixColorFilter(cm));}row.addView(im,new LinearLayout.LayoutParams(a.dp(56),a.dp(76)));
-                LinearLayout text=a.vertical();row.addView(text,new LinearLayout.LayoutParams(0,-2,1));a.label(text,c.name,16,a.WHITE);a.label(text,MobileRules.LABELS[MobileRules.type(c)]+" / Lv."+a.gacha.level(c)+" / "+c.series,12,CYAN);return row;}
+                ImageView im=new ImageView(a);im.setScaleType(ImageView.ScaleType.FIT_CENTER);pickerArt(c,im,generation);if(a.gacha.count(c)==0){ColorMatrix cm=new ColorMatrix();cm.setSaturation(0);im.setColorFilter(new ColorMatrixColorFilter(cm));}row.addView(im,new LinearLayout.LayoutParams(a.dp(continuous?82:110),a.dp(continuous?110:152)));
+                LinearLayout text=a.vertical();row.addView(text,new LinearLayout.LayoutParams(0,-2,1));a.label(text,c.name,16,a.WHITE);a.label(text,MobileRules.LABELS[typeOf(c)]+" / Lv."+a.gacha.level(c)+" / "+c.series,13,CYAN);if(!continuous)a.label(text,"タップして拡大・編成",12,a.MUTED);return row;}
         };
         items.setAdapter(adapter);search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){String k=MobileRules.key(s.toString());filtered.clear();for(Card c:list)if(MobileRules.key(c.name).contains(k))filtered.add(c);adapter.notifyDataSetChanged();}public void afterTextChanged(Editable e){}});
-        AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(title).setView(panel).setNegativeButton(continuous?"完了":"戻る",null);if(clear)b.setNeutralButton("枠を空にする",(d,w)->pick.choose(null));AlertDialog d=b.create();if(onClose!=null)d.setOnDismissListener(x->onClose.run());items.setOnItemClickListener((parent,v,pos,id)->{Card c=filtered.get(pos);if(!continuous){d.dismiss();pick.choose(c);return;}
+        AlertDialog.Builder b=new AlertDialog.Builder(a).setTitle(title).setView(panel).setNegativeButton(continuous?"完了":"戻る",null);if(clear)b.setNeutralButton("枠を空にする",(d,w)->pick.choose(null));AlertDialog d=b.create();d.setOnDismissListener(x->{if(pickerGeneration==generation){pickerGeneration++;pickerWorker.getQueue().clear();}if(onClose!=null)onClose.run();});items.setOnItemLongClickListener((parent,v,pos,id)->{previewCard(filtered.get(pos),null);return true;});items.setOnItemClickListener((parent,v,pos,id)->{Card c=filtered.get(pos);if(!continuous){previewCard(c,()->{d.dismiss();pick.choose(c);});return;}
             int first=items.getFirstVisiblePosition();View top=items.getChildAt(0);int offset=top==null?0:top.getTop();
             new AlertDialog.Builder(a).setTitle(c.name+" / カード種別").setSingleChoiceItems(MobileRules.LABELS,Math.max(0,Math.min(3,c.mobileType)),(choice,w)->{
                 int old=c.mobileType;c.mobileType=w;if(!a.save()){c.mobileType=old;return;}types.remove(c);choice.dismiss();adapter.notifyDataSetChanged();items.setSelectionFromTop(first,offset);a.toast(c.name+"： "+MobileRules.LABELS[MobileRules.type(c)]);
@@ -314,8 +340,8 @@ final class MobileBattle {
         final boolean battle;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);final float[] seeds=new float[100];
         float scale,left,top,progress;int style,src,dst,damage,fxType;boolean enemySide,slash,melee;String move="",spoken="",reaction="";
         final String[] slotNumbers={"01","02","03","04","05"};
-        final LinearGradient backdrop;
-        Hangar(boolean battle){super(a);this.battle=battle;backdrop=new LinearGradient(0,0,WIDTH,battle?BATTLE_HEIGHT:FORMATION_HEIGHT,new int[]{0xff101d25,0xff344951,0xff10191e},null,Shader.TileMode.CLAMP);Random r=new Random(72);for(int i=0;i<seeds.length;i++)seeds[i]=r.nextFloat();setContentDescription(battle?"敵部隊と味方部隊。タップで対象を選択":"機体とパイロットの5列編成。タップでカード選択");}
+        final LinearGradient backdrop;final GestureDetector gestures;
+        Hangar(boolean battle){super(a);this.battle=battle;backdrop=new LinearGradient(0,0,WIDTH,battle?BATTLE_HEIGHT:FORMATION_HEIGHT,new int[]{0xff101d25,0xff344951,0xff10191e},null,Shader.TileMode.CLAMP);Random r=new Random(72);for(int i=0;i<seeds.length;i++)seeds[i]=r.nextFloat();setContentDescription(battle?"敵部隊と味方部隊。タップで対象を選択、長押しで拡大":"機体とパイロットの5列編成。タップで選択、長押しで拡大");gestures=new GestureDetector(a,new GestureDetector.SimpleOnGestureListener(){@Override public boolean onDown(MotionEvent e){return true;}@Override public boolean onSingleTapUp(MotionEvent e){return handleTap(e,false);}@Override public void onLongPress(MotionEvent e){handleTap(e,true);}});}
         void rect(Canvas c,RectF r,int color,float radius){p.setShader(null);p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawRoundRect(r,radius,radius,p);}
         void stroke(Canvas c,RectF r,int color,float width,float radius){p.setShader(null);p.setColor(color);p.setStrokeWidth(width);p.setStyle(Paint.Style.STROKE);c.drawRoundRect(r,radius,radius,p);p.setStyle(Paint.Style.FILL);}
         void line(Canvas c,float x,float y,float xx,float yy,int color,float w){p.setShader(null);p.setColor(color);p.setStrokeWidth(w);c.drawLine(x,y,xx,yy,p);}
@@ -384,11 +410,17 @@ final class MobileBattle {
             for(int k=0;k<parts.length;k++){String line=parts[k];p.setTextSize(17);float size=p.measureText(line)>309?Math.max(12,17*309/p.measureText(line)):17;text(c,line,295,229+k*24,size,0xffffdf9a);}
             c.restore();
         }
-        @Override public boolean onTouchEvent(android.view.MotionEvent e){
-            if(e.getActionMasked()!=MotionEvent.ACTION_UP)return true;if(scale<=0||busy||finished&&battle)return true;
+        @Override public boolean onTouchEvent(MotionEvent e){return gestures.onTouchEvent(e)||e.getActionMasked()!=MotionEvent.ACTION_CANCEL;}
+        boolean handleTap(MotionEvent e,boolean longPress){
+            if(scale<=0||busy||finished&&battle)return true;
             float x=(e.getX()-left)/scale,y=(e.getY()-top)/scale;int i=(int)((x-COLUMN_START)/COLUMN_STEP);if(x<COLUMN_START||i<0||i>=SLOTS)return true;
-            if(!battle){if(slot(i,3,false).contains(x,y))chooseCard(i,MobileRules.MECH);else if(slot(i,3,true).contains(x,y))chooseCard(i,MobileRules.PILOT);}
-            else if((slot(i,2,false).contains(x,y)||slot(i,2,true).contains(x,y))&&valid(enemies,i)){target=i;invalidate();controls();}else if((slot(i,ALLY_Y,false).contains(x,y)||slot(i,ALLY_Y,true).contains(x,y))&&valid(allies,i)){selected=i;invalidate();controls();}performClick();return true;
+            if(!battle){boolean m=slot(i,3,false).contains(x,y),p=slot(i,3,true).contains(x,y);
+                if(m||p){if(longPress){Card card=m?mechs[i]:pilots[i];if(card!=null)previewCard(card,null);}else chooseCard(i,m?MobileRules.MECH:MobileRules.PILOT);}
+            }else{
+                boolean em=slot(i,2,false).contains(x,y),ep=slot(i,2,true).contains(x,y),am=slot(i,ALLY_Y,false).contains(x,y),ap=slot(i,ALLY_Y,true).contains(x,y);
+                if(em||ep||am||ap){boolean enemy=em||ep;Unit unit=(enemy?enemies:allies)[i];if(unit!=null){if(longPress){Card card=em||am?unit.mech:unit.pilot;if(card!=null)previewCard(card,null);}else if(unit.alive()){if(enemy)target=i;else selected=i;invalidate();controls();}}}
+            }
+            if(!longPress)performClick();return true;
         }
         @Override public boolean performClick(){super.performClick();return true;}
     }
