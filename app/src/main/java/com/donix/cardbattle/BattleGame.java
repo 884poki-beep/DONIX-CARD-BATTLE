@@ -14,6 +14,7 @@ final class BattleGame {
     static final int CPU=0,TOWER=1,TRAIN=2;
     static final int ATTACK=1,SKILL=2,GUARD=3,DODGE=4,SPECIAL=5;
     final MainActivity a;
+    final BattleDialogue dialogue=new BattleDialogue();
     int mode=CPU, floor, turn, playerHp,enemyHp,playerMax,enemyMax,energy,lastStun;
     Card player,enemy; Bitmap playerArt,enemyArt; String visualMove="", selectedSpecial="";
     boolean active,busy,finished,won;
@@ -70,6 +71,8 @@ final class BattleGame {
         playerHp=playerMax;enemyHp=enemyMax;
         log=(floor>0&&floor%10==0?"BOSS BATTLE！":"BATTLE START！")+"  "+e.name+" が出現！";
         a.battleAudio.startBattle();render();
+        busy=true;actions.removeAllViews();a.label(actions,"BATTLE START！",20,a.GOLD);
+        final Arena opening=arena;opening.post(()->{if(!active||arena!=opening||!busy)return;visualMove="START";speak(6,false,0,100,2200,BattleDialogue.START,BattleDialogue.START,()->{busy=false;render();});});
     }
     double towerScale(){return 1+floor*.014+(floor%10==0?.35:0);}
     int attackBase(Card c,int type){return c==player||mode!=TOWER?a.gacha.battleAttack(c):scaled(GrowthRules.BASE_ATTACK,towerScale());}
@@ -132,7 +135,7 @@ final class BattleGame {
         final int style=type==SPECIAL?4:type==GUARD?2:type==DODGE?3:1;
         final int hit=inflicted;
         visualMove=actionName(type);info.setText(log);charge.setText("必殺技ゲージ  "+energy+" / 100");
-        animate(style,false,hit,score,type==SPECIAL?2350:650,()->{
+        speak(style,false,hit,score,type==SPECIAL?2800:1700,type==SPECIAL?BattleDialogue.SPECIAL:type==GUARD?BattleDialogue.GUARD:type==DODGE?BattleDialogue.DODGE:BattleDialogue.ATTACK,hit>0&&enemyHp>0?BattleDialogue.HIT:-1,()->{
             if(enemyHp<=0){complete(true);return;}
             if(blocked){nextTurn();return;}
             ArrayList<String> enemySkills=GrowthRules.learned(enemy,mode==TOWER?Math.min(100,floor):a.gacha.level(enemy));boolean second=!enemySkills.isEmpty()&&turn%4==0&&a.random.nextBoolean();String cpuMove=second?enemySkills.get(a.random.nextInt(enemySkills.size())):"通常攻撃";
@@ -141,10 +144,10 @@ final class BattleGame {
             playerHp=Math.max(0,playerHp-damage);
             log+="\nCPU："+cpuMove+" / "+(avoided?"回避成功！":damage+" ダメージ");
             visualMove=cpuMove;info.setText(log);
-            animate(avoided?3:second?4:1,true,damage,50,avoided?650:second?2350:650,()->{if(playerHp<=0)complete(false);else nextTurn();});
+            speak(avoided?3:second?4:1,true,damage,50,avoided?1700:second?2800:1700,second?BattleDialogue.SPECIAL:BattleDialogue.ATTACK,avoided?BattleDialogue.DODGE:defense>0?BattleDialogue.GUARD:playerHp>0?BattleDialogue.HIT:-1,()->{if(playerHp<=0)complete(false);else nextTurn();});
         });
     }
-    void nextTurn(){if(turn>=60){finished=true;won=false;busy=false;log+="\n60ターン終了 / 引き分け";a.battleAudio.stopBattle();render();return;}turn++;busy=false;render();}
+    void nextTurn(){if(turn>=60){finished=true;won=false;log+="\n60ターン終了 / 引き分け";resultDialogue(false,true);return;}turn++;busy=false;render();}
     void complete(boolean victory){
         won=victory;finished=true;
         if(victory){
@@ -157,11 +160,23 @@ final class BattleGame {
             }else log+="\nWIN！ 報酬保存に失敗しました";
         }else log+="\nLOSE… "+(mode==TOWER?"進行階は維持されます":"");
         info.setText(log);
-        animate(5,victory?false:true,0,100,1450,()->{a.battleAudio.stopBattle();a.battleAudio.play(victory?BattleAudio.WIN:BattleAudio.LOSE);busy=false;render();});
+        speak(5,victory?false:true,0,100,1650,BattleDialogue.DESTROY,-1,()->resultDialogue(victory,false));
     }
-    void animate(int style,boolean fromEnemy,int damage,int score,int duration,Runnable done){
-        if(!active)return;final Arena target=arena;target.style=style;target.fromEnemy=fromEnemy;target.damage=damage;target.score=score;target.move=visualMove;target.fxType=CombatFx.type(visualMove);target.progress=0;
-        a.battleAudio.play(style==5?BattleAudio.DESTROY:style==4?BattleAudio.SPECIAL:style==2?BattleAudio.GUARD:style==3?BattleAudio.DODGE:CombatFx.sound(target.fxType));
+    void resultDialogue(boolean victory,boolean draw){
+        visualMove="RESULT";int kind=draw?BattleDialogue.DRAW:victory?BattleDialogue.WIN:BattleDialogue.LOSE;
+        int other=draw?BattleDialogue.DRAW:victory?BattleDialogue.LOSE:BattleDialogue.WIN;
+        speak(7,false,0,100,2400,kind,other,()->{a.battleAudio.stopBattle();if(!draw)a.battleAudio.play(victory?BattleAudio.WIN:BattleAudio.LOSE);busy=false;render();});
+    }
+    void speak(int style,boolean fromEnemy,int damage,int score,int duration,int kind,int reactionKind,Runnable done){
+        Card source=(style==5?!fromEnemy:fromEnemy)?enemy:player,other=fromEnemy?player:enemy;
+        String spoken=dialogue.next(kind,false,a.random),reaction=reactionKind<0?"":dialogue.next(reactionKind,false,a.random);
+        log+="\n"+source.name+"："+spoken;if(!reaction.isEmpty())log+="\n"+other.name+"："+reaction;
+        info.setText(log);info.setMaxLines(6);info.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        animate(style,fromEnemy,damage,score,duration,kind,reactionKind,spoken,reaction,done);
+    }
+    void animate(int style,boolean fromEnemy,int damage,int score,int duration,int kind,int reactionKind,String spoken,String reaction,Runnable done){
+        if(!active)return;final Arena target=arena;target.style=style;target.fromEnemy=fromEnemy;target.damage=damage;target.score=score;target.move=visualMove;target.fxType=CombatFx.type(visualMove);target.progress=0;target.spoken=spoken;target.reaction=reaction;target.kind=kind;target.reactionKind=reactionKind;
+        if(style<=5)a.battleAudio.play(style==5?BattleAudio.DESTROY:style==4?BattleAudio.SPECIAL:style==2?BattleAudio.GUARD:style==3?BattleAudio.DODGE:CombatFx.sound(target.fxType));
         effect=ValueAnimator.ofFloat(0,1);effect.setDuration(duration);
         final boolean[] cues={false,false};final long[] last={0};effect.addUpdateListener(v->{target.progress=(Float)v.getAnimatedValue();if(style==4&&!cues[0]&&target.progress>=.34f){cues[0]=true;a.battleAudio.play(CombatFx.sound(target.fxType));}if(damage>0&&!cues[1]&&target.progress>=(style==4?.64f:.48f)){cues[1]=true;a.battleAudio.play(BattleAudio.HIT);}long now=SystemClock.uptimeMillis();if(now-last[0]>=33||target.progress>=1){last[0]=now;target.invalidate();}});
         effect.addListener(new AnimatorListenerAdapter(){boolean cancelled;
@@ -195,7 +210,7 @@ final class BattleGame {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         final Bitmap pArt=playerArt,eArt=enemyArt;
         final Random particles=new Random(821);final float[] seeds=new float[100];
-        int style,damage,score,fxType;boolean fromEnemy;float progress;String move="";
+        int style,damage,score,fxType,kind,reactionKind;boolean fromEnemy;float progress;String move="",spoken="",reaction="";
         Arena(){super(a);for(int i=0;i<seeds.length;i++)seeds[i]=particles.nextFloat();setContentDescription("バトルフィールド "+player.name+" 対 "+enemy.name);}
         void fill(Canvas c,RectF r,int color){p.setShader(null);p.setStyle(Paint.Style.FILL);p.setColor(color);c.drawRect(r,p);}
         void line(Canvas c,float x,float y,float xx,float yy,int color,float width){p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(width);p.setColor(color);c.drawLine(x,y,xx,yy,p);p.setStyle(Paint.Style.FILL);}
@@ -245,6 +260,12 @@ final class BattleGame {
                     if(special)CombatFx.text(c,p,move,170,113,21,320,0xffffd76b);}
             }else if(style==2||style==3){float x=pr.centerX(),y=pr.centerY();p.setStyle(Paint.Style.STROKE);p.setColor(style==2?0xff58cbff:0xff9bffdb);p.setStrokeWidth(4);c.drawCircle(x,y,38+progress*45,p);p.setStyle(Paint.Style.FILL);text(c,style==2?"GUARD":"DODGE",170,110,23,0xffa8ffff);}
             if(style==5){float k=1-progress;circle(c,tx,ty,20+25*k,((int)(90*k)<<24)|0xffa100);}
+            if(style!=0&&!(style==4&&progress<.34f)){
+                boolean reacting=reactionKind>=0&&progress>=(style==4?.70f:.50f);
+                boolean side=style==5?!fromEnemy:reacting?!fromEnemy:fromEnemy;
+                if(style>=5||reacting||progress<(style==4?.56f:.49f)||reactionKind<0&&progress<.78f)
+                    BattleDialogue.draw(c,p,side?eArt:pArt,side?enemy.name:player.name,reacting?reaction:spoken,BattleDialogue.TITLES[reacting?reactionKind:kind],side,340,300);
+            }
             c.restore();
         }
     }
