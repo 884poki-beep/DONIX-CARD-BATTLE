@@ -11,26 +11,36 @@ final class MobileRules {
         "AMURORAY","CHARAZNABLE","KAMILLEBIDAN","JUDAUASHTA","KIRAYAMATO","ATHRUNZALA","SHINNASUKA","MIKAZUKIAUGUS","DEARKAELSman","DEARKAELSMAN","YISTAKJULE","YZAKJULE","GARODRAN","HEEROYUY","DUOMAXWELL","BANAGHERLINKS","SULETTAMERCURY","GILDORASANT","GILBOASANT"};
     private static final String[] MECHS={
         "ガンダム","ザク","グフ","ドム","ゲルググ","ジオング","ゴッグ","ズゴック","アッガイ","ゾック","ジュアッグ","アッグ","ギャン","ガンタンク","ガンキャノン","ジム","サザビー","キュベレイ","百式","リックディアス","メタス","ハイザック","マラサイ","ガブスレイ","メッサーラ","ハンブラビ","アッシマー","バウンドドック","パラスアテネ","ボリノークサマーン","ジオ","バウ","ドーベンウルフ","ゲーマルク","クィンマンサ","ズサ","ガザ","ジャムルフィン","ジェガン","ギラドーガ","ヤクトドーガ","リガズィ","ネモ","ユニコーン","バンシィ","シナンジュ","クシャトリヤ","デルタプラス","リゼル","ギラズール","ローゼンズール","ジェスタ","フェネクス","ペーネロペー","メッサー","F91","クロスボーン","ビギナギナ","ベルガ","デナン","ゾロ","シャッコー","リグコンティオ","ゴトラタン","ゲドラフ","ゾロアット","ウイング","トールギス","リーオー","エアリーズ","ヴァイエイト","メリクリウス","デスサイズ","ヘビーアームズ","サンドロック","アルトロン","ターンエー","ターンX","ウォドム","スモー","カプル","バルバトス","グシオン","フラウロス","バエル","キマリス","グレイズ","レギンレイズ","ヴィダール","エアリアル","ダリルバルデ","ファラクト","ディランザ","デミトレーナー","ルブリス","キャリバーン","シュバルゼッテ","デスティニー","インパルス","ストライク","フリーダム","ジャスティス","デュエル","バスター","ブリッツ","イージス","プロヴィデンス","レジェンド","アカツキ","ムラサメ","ジン","ゲイツ","バクゥ","ラゴゥ","シグー","ザウート","ウィンダム","エクシア","デュナメス","キュリオス","ヴァーチェ","ケルディム","アリオス","セラヴィー","ダブルオー","クアンタ","スサノオ","フラッグ","ティエレン","ジンクス","アルケー","リボーンズ","AGE1","AGE2","AGE3","AGEFX","GUNDAM","ZAKU","GOUF","DOM","GELGOOG","GM","SAZABI","QUBELEY","BARBATOS","AERIAL","STRIKE","FREEDOM","JUSTICE","UNICORN","SINANJU","GUNCANNON","GUNTANK","JEGAN"};
-    static String key(String s){return CardRules.normalize(s==null?"":s).toUpperCase(Locale.ROOT).replaceAll("[\\s・･·.．\\-‐ー―_：:（）()]+","");}
-    static boolean has(String name,String[] list){for(String x:list){String k=key(x);if(k.length()<3){if(name.equals(k))return true;}else if(name.contains(k))return true;}return false;}
+    private static final java.util.regex.Pattern KEY_SEPARATORS=java.util.regex.Pattern.compile("[\\s・･·.．\\-‐ー―_：:（）()]+");
+    private static final java.util.regex.Pattern NORMAL_SPACES=java.util.regex.Pattern.compile("[ \\t　]+");
+    private static final java.util.regex.Pattern EQUIPMENT=java.util.regex.Pattern.compile(".*(ビームライフル|ビームサーベル|ビームソード|シールド|サポートカード|武器カード|装備カード).*");
+    private static final java.util.regex.Pattern MODEL=java.util.regex.Pattern.compile(".*(?:RX|MS|MSM|RGM|ZGMF|GAT|ASW|GN|XXXG|OZ|AMX|RMS|YMS)[0-9].*");
+    private static final java.util.regex.Pattern RAW_MECH=java.util.regex.Pattern.compile("(?s).*(?:^|\\n)\\s*(MOBILE SUIT|モビルスーツ|機体カード|MS CARD)\\s*(?:\\n|$).*");
+    private static final java.util.regex.Pattern RAW_PILOT=java.util.regex.Pattern.compile("(?s).*(?:^|\\n)\\s*(PILOT|パイロット|パイロットカード|PL CARD)\\s*(?:\\n|$).*");
+    private static final String[] MECH_KEYS=normalizedKeys(MECHS),PILOT_KEYS=normalizedKeys(PILOTS);
+    private static final String[] SHORT_NAMES={"ザク","ジム","グフ","ドム","ジオ","バウ","ネモ","ジン","GM","DOM","GOUF","ZAKU"};
+    private static String normalized(String s){return NORMAL_SPACES.matcher(java.text.Normalizer.normalize(s==null?"":s,java.text.Normalizer.Form.NFKC)).replaceAll(" ").replace("\r","\n");}
+    static String key(String s){return KEY_SEPARATORS.matcher(normalized(s).toUpperCase(Locale.ROOT)).replaceAll("");}
+    private static String[] normalizedKeys(String[] source){String[] keys=new String[source.length];for(int i=0;i<source.length;i++)keys[i]=key(source[i]);return keys;}
+    static boolean has(String name,String[] keys){for(String k:keys){if(k.length()<3){if(name.equals(k))return true;}else if(name.contains(k))return true;}return false;}
     static int type(Card c){
         if(c.mobileType>=MECH&&c.mobileType<=OTHER)return c.mobileType;
         String name=key(c.name),album=key(c.series);
         boolean gundam=album.contains("ガンダム")||album.contains("GUNDAM")||album.contains("アーセナルベース")||album.contains("トライエイジ")||"gundam".equals(c.skillTheme);
         if(name.isEmpty())return OTHER;
-        if(name.matches(".*(ビームライフル|ビームサーベル|ビームソード|シールド|サポートカード|武器カード|装備カード).*")&&!name.contains("ガンダム"))return OTHER;
-        boolean mech=has(name,MECHS)||name.matches(".*(?:RX|MS|MSM|RGM|ZGMF|GAT|ASW|GN|XXXG|OZ|AMX|RMS|YMS)[0-9].*");
-        boolean pilot=has(name,PILOTS);
+        if(EQUIPMENT.matcher(name).matches()&&!name.contains("ガンダム"))return OTHER;
+        boolean mech=has(name,MECH_KEYS)||MODEL.matcher(name).matches();
+        boolean pilot=has(name,PILOT_KEYS);
         if(gundam){
-            for(String shortName:new String[]{"ザク","ジム","グフ","ドム","ジオ","バウ","ネモ","ジン","GM","DOM","GOUF","ZAKU"})if(name.startsWith(shortName)||name.endsWith(shortName)||name.contains(shortName+"II")||name.contains(shortName+"III"))mech=true;
+            for(String shortName:SHORT_NAMES)if(name.startsWith(shortName)||name.endsWith(shortName)||name.contains(shortName+"II")||name.contains(shortName+"III"))mech=true;
             if(name.equals("キラ")||name.equals("シン")||name.equals("カイ")||name.equals("アムロレイ")||name.equals("シャアアズナブル"))pilot=true;
         }
         if(mech&&pilot&&(name.contains("専用")||name.contains("CUSTOM")))return MECH;
         if(mech&&!pilot)return MECH;if(pilot&&!mech)return PILOT;
         if(mech&&pilot)return OTHER;
-        if(gundam){String raw=CardRules.normalize(c.raw==null?"":c.raw).toUpperCase(Locale.ROOT);
-            boolean m=raw.matches("(?s).*(?:^|\\n)\\s*(MOBILE SUIT|モビルスーツ|機体カード|MS CARD)\\s*(?:\\n|$).*");
-            boolean p=raw.matches("(?s).*(?:^|\\n)\\s*(PILOT|パイロット|パイロットカード|PL CARD)\\s*(?:\\n|$).*");
+        if(gundam){String raw=normalized(c.raw).toUpperCase(Locale.ROOT);
+            boolean m=RAW_MECH.matcher(raw).matches();
+            boolean p=RAW_PILOT.matcher(raw).matches();
             if(m&&!p)return MECH;if(p&&!m)return PILOT;
         }
         return OTHER;
