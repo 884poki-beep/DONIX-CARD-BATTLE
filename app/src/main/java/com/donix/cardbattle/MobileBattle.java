@@ -37,7 +37,10 @@ final class MobileBattle {
     final Handler main=new Handler(Looper.getMainLooper());
     final HashSet<String> pendingArt=new HashSet<>(),missingArt=new HashSet<>();
     volatile int imageGeneration=0;
-    String scope=null,log="",special="";int stage=0,turn,selected,target,animationToken;
+    String scope=null,log="",special="";int stage=0,turn,selected,target,animationToken,cardMode=0;
+    boolean cardOnly(){return cardMode!=0;}
+    int slotCount(){return cardMode==1?1:SLOTS;}
+    String modeTitle(){return cardMode==1?"CARD BATTLE 1 VS 1":cardMode==5?"CARD BATTLE 5 VS 5":"MOBILE BATTLE";}
     boolean busy,finished,won;Hangar field;LinearLayout actions;TextView logView,battleTitle;BattleGame.TimingGauge gauge;ValueAnimator animation;
     MobileBattle(MainActivity a){this.a=a;}
     String scopeLabel(){return scope==null?"全アルバム":scope;}
@@ -46,9 +49,28 @@ final class MobileBattle {
     int typeOf(Card c){Integer kind=types.get(c);if(kind==null){kind=MobileRules.type(c);types.put(c,kind);}return kind;}
     void cancel(){setupGeneration++;pickerGeneration++;types.clear();pickerWorker.getQueue().clear();if(a.battleAudio!=null)a.battleAudio.stopBattle();animationToken++;imageGeneration++;pendingArt.clear();missingArt.clear();busy=false;if(gauge!=null)gauge.running=false;gauge=null;if(animation!=null){animation.removeAllListeners();animation.cancel();animation=null;}stage=0;field=null;actions=null;logView=null;battleTitle=null;Arrays.fill(allies,null);Arrays.fill(enemies,null);art.evictAll();}
     void destroyResources(){cancel();thumbnails.shutdownNow();setupWorker.shutdownNow();pickerWorker.shutdownNow();previewWorker.shutdownNow();}
-    void screen(String title){a.screen("MOBILE BATTLE / "+title,false);a.root.setBackgroundColor(0xff10191e);a.root.setPadding(a.dp(3),a.dp(8),a.dp(3),a.dp(8));}
-    void menu(){
+    void screen(String title){a.screen(modeTitle()+" / "+title,false);a.root.setBackgroundColor(0xff10191e);a.root.setPadding(a.dp(3),a.dp(8),a.dp(3),a.dp(8));}
+    void menu(){cardMode=0;scopeMenu();}
+    void cardBattleMenu(){
+        cancel();a.battleGame.cancel();a.gacha.leaveBook();cardMode=5;stage=5;screen("対戦形式");
+        a.label(a.body,"パイロットなし・カード単体で戦うバトル",18,CYAN);
+        a.label(a.body,"機体・人物・その他のカードを問わず、入手済みカードで編成できます。能力低下はありません。",14,a.WHITE);
+        a.button(a.body,"5対5 / TEAM BATTLE",()->{cardMode=5;scopeMenu();});
+        a.button(a.body,"1対1 / SINGLE BATTLE",()->{cardMode=1;scopeMenu();});
+        a.button(a.body,"ホーム",a::home);
+    }
+    void scopeMenu(){
         cancel();a.battleGame.cancel();a.gacha.leaveBook();stage=1;screen("アルバム選択");
+        if(cardOnly()){
+            a.battleAudio.prepare();a.label(a.body,slotCount()+"対"+slotCount()+" / パイロットなし",18,CYAN);
+            a.label(a.body,"シリーズを選択すると敵・味方ともにそのアルバムのカードのみ。全アルバムではシリーズ混合で対戦します。",14,a.WHITE);
+            TreeMap<String,Integer> counts=new TreeMap<>();int all=0;for(Card c:a.cards){int owned=a.gacha.count(c)>0?1:0;counts.put(c.series,counts.getOrDefault(c.series,0)+owned);all+=owned;}
+            Button global=a.button(a.body,"全アルバムで対戦 / 入手 "+all+" 種類",()->open(null));global.setEnabled(all>=slotCount());
+            a.label(a.body,"シリーズ限定",16,a.GOLD);
+            for(Map.Entry<String,Integer> e:counts.entrySet()){String name=e.getKey();Button b=a.button(a.body,name+" / 入手 "+e.getValue()+" 種類",()->open(name));b.setEnabled(e.getValue()>=slotCount());}
+            a.label(a.body,"出撃には異なる入手済みカードが"+slotCount()+"種類必要です。",13,a.MUTED);
+            a.button(a.body,"BGM・効果音設定",()->a.battleAudio.settings());a.button(a.body,"対戦形式を変更",this::cardBattleMenu);a.button(a.body,"ホーム",a::home);return;
+        }
         a.label(a.body,"機体とパイロットを組み合わせる最大5対5の部隊戦",17,CYAN);
         a.label(a.body,"名前・OCRの文字情報から自動分類。判定が違う場合はカード分類で修正できます。",14,a.WHITE);
         a.battleAudio.prepare();a.button(a.body,"BGM・効果音設定",()->a.battleAudio.settings());a.button(a.body,"全アルバムから編成",()->open(null));
@@ -57,31 +79,31 @@ final class MobileBattle {
         for(Map.Entry<String,int[]> e:counts.entrySet()){String n=e.getKey();int[] v=e.getValue();a.button(a.body,n+"  機体"+v[0]+" / PILOT "+v[1],()->open(n));}
         a.button(a.body,"ホーム",a::home);
     }
-    Card find(String id,int type){if(id==null||id.isEmpty())return null;for(Card c:a.cards)if(c.id.equals(id)&&owned(c)&&inScope(c)&&typeOf(c)==type)return c;return null;}
+    Card find(String id,int type){if(id==null||id.isEmpty())return null;for(Card c:a.cards)if(c.id.equals(id)&&owned(c)&&inScope(c)&&(cardOnly()||typeOf(c)==type))return c;return null;}
     void open(String n){
-        scope=n;Arrays.fill(mechs,null);Arrays.fill(pilots,null);JSONArray stored=a.gacha.mobileFormation(n);HashSet<String> used=new HashSet<>();
-        for(int i=0;i<SLOTS;i++){JSONObject v=stored.optJSONObject(i);if(v==null)continue;Card m=find(v.optString("mech"),MobileRules.MECH),p=find(v.optString("pilot"),MobileRules.PILOT);if(m!=null&&used.add(m.id))mechs[i]=m;if(p!=null&&used.add(p.id))pilots[i]=p;}
+        scope=n;Arrays.fill(mechs,null);Arrays.fill(pilots,null);JSONArray stored=a.gacha.mobileFormation(n,cardMode);HashSet<String> used=new HashSet<>();
+        for(int i=0;i<slotCount();i++){JSONObject v=stored.optJSONObject(i);if(v==null)continue;Card m=find(v.optString("mech"),MobileRules.MECH),p=cardOnly()?null:find(v.optString("pilot"),MobileRules.PILOT);if(m!=null&&used.add(m.id))mechs[i]=m;if(p!=null&&used.add(p.id))pilots[i]=p;}
         formation();
     }
-    void sanitize(){HashSet<String> used=new HashSet<>();for(int i=0;i<SLOTS;i++){if(!owned(mechs[i])||!inScope(mechs[i])||typeOf(mechs[i])!=MobileRules.MECH||!used.add(mechs[i].id))mechs[i]=null;if(!owned(pilots[i])||!inScope(pilots[i])||typeOf(pilots[i])!=MobileRules.PILOT||!used.add(pilots[i].id))pilots[i]=null;}}
+    void sanitize(){HashSet<String> used=new HashSet<>();for(int i=0;i<SLOTS;i++){if(i>=slotCount()||!owned(mechs[i])||!inScope(mechs[i])||(!cardOnly()&&typeOf(mechs[i])!=MobileRules.MECH)||!used.add(mechs[i].id))mechs[i]=null;if(cardOnly()||!owned(pilots[i])||!inScope(pilots[i])||typeOf(pilots[i])!=MobileRules.PILOT||!used.add(pilots[i].id))pilots[i]=null;}}
     boolean saveFormation(){
-        JSONArray arr=new JSONArray();try{for(int i=0;i<SLOTS;i++)arr.put(new JSONObject().put("mech",mechs[i]==null?"":mechs[i].id).put("pilot",pilots[i]==null?"":pilots[i].id));}catch(JSONException e){return false;}
-        return a.gacha.saveMobileFormation(scope,arr);
+        JSONArray arr=new JSONArray();try{for(int i=0;i<slotCount();i++)arr.put(new JSONObject().put("mech",mechs[i]==null?"":mechs[i].id).put("pilot",pilots[i]==null?"":pilots[i].id));}catch(JSONException e){return false;}
+        return a.gacha.saveMobileFormation(scope,cardMode,arr);
     }
     void formation(){
         setupGeneration++;a.battleAudio.stopBattle();busy=false;stage=2;sanitize();screen("編成 / "+scopeLabel());
-        a.label(a.body,"上段：機体　下段：パイロット　同じ列で搭乗",14,CYAN);
+        a.label(a.body,cardOnly()?slotCount()+"対"+slotCount()+" / "+(scope==null?"シリーズ混合":"シリーズ限定")+" / パイロットなし":"上段：機体　下段：パイロット　同じ列で搭乗",14,CYAN);
         for(int i=0;i<SLOTS;i++){requestArt(mechs[i]);requestArt(pilots[i]);}
         field=new Hangar(false);a.body.addView(field,new LinearLayout.LayoutParams(-1,-2));
         int count=0;for(Card m:mechs)if(m!=null)count++;
-        a.label(a.body,"出撃可能 "+count+" / 5 組　タップで選択・長押しで拡大",15,a.GOLD);
-        a.label(a.body,"パイロットなしでも出撃可（能力低下）。同一カードの重複編成は不可。",13,a.MUTED);
+        a.label(a.body,"出撃可能 "+count+" / "+slotCount()+(cardOnly()?" 枚":" 組")+"　タップで選択・長押しで拡大",15,a.GOLD);
+        a.label(a.body,cardOnly()?"全枠を編成すると出撃可能。パイロットなしの能力低下はありません。":"パイロットなしでも出撃可（能力低下）。同一カードの重複編成は不可。",13,a.MUTED);
         LinearLayout row=new LinearLayout(a);a.body.addView(row);small(row,"自動編成",this::autoFormation);small(row,"編成クリア",()->{Arrays.fill(mechs,null);Arrays.fill(pilots,null);saveFormation();formation();});
-        a.button(a.body,"カード分類・修正",()->classify(""));
+        if(!cardOnly())a.button(a.body,"カード分類・修正",()->classify(""));
         a.button(a.body,"BGM・効果音設定",()->a.battleAudio.settings());
         a.button(a.body,"編成を保存",()->{if(saveFormation())a.toast("編成を保存しました");});
-        Button go=a.button(a.body,"▶ 出撃 / RANDOM ENEMY",this::start);go.setEnabled(count>0);
-        a.button(a.body,"アルバム選択へ戻る",this::menu);a.button(a.body,"ホーム",a::home);
+        Button go=a.button(a.body,"▶ 出撃 / RANDOM ENEMY",this::start);go.setEnabled(cardOnly()?count==slotCount():count>0);
+        a.button(a.body,"アルバム選択へ戻る",this::scopeMenu);a.button(a.body,"ホーム",a::home);
     }
     void small(LinearLayout row,String title,Runnable action){Button b=new Button(a);b.setText(title);b.setAllCaps(false);b.setTextColor(a.WHITE);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(STEEL));row.addView(b,new LinearLayout.LayoutParams(0,a.dp(48),1));b.setOnClickListener(v->action.run());}
     ArrayList<Card> candidates(int kind,boolean onlyOwned,boolean local){
@@ -89,9 +111,9 @@ final class MobileBattle {
         out.sort((x,y)->{int n=Integer.compare(a.gacha.level(y),a.gacha.level(x));return n!=0?n:x.name.compareTo(y.name);});return out;
     }
     void autoFormation(){
-        ArrayList<Card> m=candidates(MobileRules.MECH,true,true),p=candidates(MobileRules.PILOT,true,true);
+        ArrayList<Card> m=candidates(cardOnly()?0:MobileRules.MECH,true,true),p=cardOnly()?new ArrayList<>():candidates(MobileRules.PILOT,true,true);
         Arrays.fill(mechs,null);Arrays.fill(pilots,null);
-        for(int i=0;i<Math.min(SLOTS,m.size());i++){mechs[i]=m.get(i);int index=-1;for(int j=0;j<p.size();j++)if(MobileRules.affinity(mechs[i],p.get(j))){index=j;break;}if(index>=0)pilots[i]=p.remove(index);}
+        for(int i=0;i<Math.min(slotCount(),m.size());i++){mechs[i]=m.get(i);int index=-1;for(int j=0;j<p.size();j++)if(MobileRules.affinity(mechs[i],p.get(j))){index=j;break;}if(index>=0)pilots[i]=p.remove(index);}
         for(int i=0;i<SLOTS&&!p.isEmpty();i++)if(mechs[i]!=null&&pilots[i]==null)pilots[i]=p.remove(0);
         saveFormation();formation();
     }
@@ -134,9 +156,9 @@ final class MobileBattle {
         });
     }
     void chooseCard(int index,int kind){
-        Card[] group=kind==MobileRules.MECH?mechs:pilots;ArrayList<Card> list=candidates(kind,true,true);
+        Card[] group=kind==MobileRules.MECH?mechs:pilots;ArrayList<Card> list=candidates(cardOnly()?0:kind,true,true);
         list.removeIf(c->{for(int j=0;j<SLOTS;j++)if(j!=index&&group[j]!=null&&group[j].id.equals(c.id))return true;return false;});
-        picker((index+1)+"番 "+MobileRules.LABELS[kind]+"を選択",list,true,c->{group[index]=c;saveFormation();formation();});
+        picker((index+1)+"番 "+(cardOnly()?"カード":MobileRules.LABELS[kind])+"を選択",list,true,c->{group[index]=c;saveFormation();formation();});
     }
     void previewCard(Card c,Runnable choose){
         if(c==null)return;
@@ -199,20 +221,22 @@ final class MobileBattle {
         final Card mech,pilot;Bitmap mArt,pArt;final int max,attack;final double bonus;final boolean affinity;
         int hp,energy;boolean burned;
         Unit(Card m,Card p){mech=m;pilot=p;mArt=cachedImage(m);pArt=cachedImage(p);requestArt(m);requestArt(p);affinity=MobileRules.affinity(m,p);bonus=p==null?0:Math.min(.25,.05+(a.gacha.level(p)-1)*.002+(.005*a.gacha.breaks(p))+(affinity?.06:0));
-            max=Math.max(1,(int)Math.round(a.gacha.battleHp(m)*(p==null?.85:1+bonus*.5)));hp=max;attack=Math.max(1,(int)Math.round(a.gacha.battleAttack(m)*(p==null?.8:1+bonus)));}
+            max=Math.max(1,(int)Math.round(a.gacha.battleHp(m)*(cardOnly()?1:p==null?.85:1+bonus*.5)));hp=max;attack=Math.max(1,(int)Math.round(a.gacha.battleAttack(m)*(cardOnly()?1:p==null?.8:1+bonus)));}
         boolean alive(){return hp>0;}
     }
     void start(){
         if(stage==4||busy)return;
         sanitize();int size=0;for(Card m:mechs)if(m!=null)size++;
-        if(size==0){a.toast("機体を1枚以上選択してください");return;}
+        if(cardOnly()?size!=slotCount():size==0){a.toast(cardOnly()?slotCount()+"枚のカードを編成してください":"機体を1枚以上選択してください");return;}
         // All normal edits already save; unchanged formations skip the expensive JSON write.
         if(!saveFormation())return;
         final int count=size,token=++setupGeneration;
-        final Card[] roster=a.cards.toArray(new Card[0]),input=new Card[roster.length];
+        final boolean standalone=cardOnly();final String selectedSeries=scope;
+        final ArrayList<Card> eligible=new ArrayList<>();for(Card c:a.cards)if(!standalone||selectedSeries==null||selectedSeries.equals(c.series))eligible.add(c);
+        final Card[] roster=eligible.toArray(new Card[0]),input=new Card[roster.length];
         final int[] kinds=new int[roster.length];final HashSet<String> ownIds=new HashSet<>();
         for(Card m:mechs)if(m!=null)ownIds.add(m.id);for(Card p:pilots)if(p!=null)ownIds.add(p.id);
-        for(int i=0;i<roster.length;i++){Card c=roster[i];Integer cached=types.get(c);if(cached!=null)kinds[i]=cached;else if(c.mobileType>=1&&c.mobileType<=3)kinds[i]=c.mobileType;else{Card copy=new Card();copy.name=c.name;copy.series=c.series;copy.raw=c.raw;copy.skillTheme=c.skillTheme;copy.mobileType=c.mobileType;input[i]=copy;}}
+        if(!standalone)for(int i=0;i<roster.length;i++){Card c=roster[i];Integer cached=types.get(c);if(cached!=null)kinds[i]=cached;else if(c.mobileType>=1&&c.mobileType<=3)kinds[i]=c.mobileType;else{Card copy=new Card();copy.name=c.name;copy.series=c.series;copy.raw=c.raw;copy.skillTheme=c.skillTheme;copy.mobileType=c.mobileType;input[i]=copy;}}
         final long seed=a.random.nextLong();stage=4;busy=true;field=null;screen("出撃準備");
         a.label(a.body,"敵部隊を抽選中…",19,CYAN);ProgressBar progress=new ProgressBar(a);a.body.addView(progress,new LinearLayout.LayoutParams(-1,a.dp(46)));
         a.button(a.body,"編成へ戻る",this::formation);
@@ -221,7 +245,7 @@ final class MobileBattle {
                 ArrayList<Card> m=new ArrayList<>(),p=new ArrayList<>(),ownM=new ArrayList<>(),ownP=new ArrayList<>();Random random=new Random(seed);
                 for(int i=0;i<roster.length;i++){
                     if(token!=setupGeneration)return;
-                    int kind=kinds[i];if(kind==0)kinds[i]=kind=MobileRules.type(input[i]);
+                    int kind=standalone?MobileRules.MECH:kinds[i];if(kind==0)kinds[i]=kind=MobileRules.type(input[i]);
                     if(kind==MobileRules.MECH)(ownIds.contains(roster[i].id)?ownM:m).add(roster[i]);
                     else if(kind==MobileRules.PILOT)(ownIds.contains(roster[i].id)?ownP:p).add(roster[i]);
                 }
@@ -229,11 +253,11 @@ final class MobileBattle {
                 m.addAll(ownM);p.addAll(ownP);
                 main.post(()->{
                     if(token!=setupGeneration||stage!=4)return;
-                    for(int i=0;i<roster.length;i++)types.put(roster[i],kinds[i]);
-                    if(m.isEmpty()){a.toast("敵機体となるカードがありません");formation();return;}
+                    if(!standalone)for(int i=0;i<roster.length;i++)types.put(roster[i],kinds[i]);
+                    if(m.isEmpty()||(standalone&&m.size()<count)){a.toast("敵カードが不足しています");formation();return;}
                     Arrays.fill(allies,null);Arrays.fill(enemies,null);
-                    for(int i=0;i<SLOTS;i++)if(mechs[i]!=null)allies[i]=new Unit(mechs[i],pilots[i]);
-                    for(int i=0;i<count;i++)enemies[i]=new Unit(m.get(i%m.size()),p.isEmpty()?null:p.get(i%p.size()));
+                    for(int i=0;i<SLOTS;i++)if(mechs[i]!=null)allies[i]=new Unit(mechs[i],standalone?null:pilots[i]);
+                    for(int i=0;i<count;i++)enemies[i]=new Unit(m.get(i%m.size()),standalone||p.isEmpty()?null:p.get(i%p.size()));
                     field=null;stage=3;turn=1;selected=first(allies);target=first(enemies);busy=false;finished=false;won=false;special="";log="SYSTEM：敵部隊を捕捉！　出撃開始！";
                     battle();final Hangar current=field;current.post(()->{if(stage==3&&field==current)a.battleAudio.startBattle();});
                 });
@@ -256,7 +280,7 @@ final class MobileBattle {
             logView=a.text(log,12,a.WHITE);logView.setMaxLines(5);logView.setEllipsize(android.text.TextUtils.TruncateAt.END);logView.setBackground(a.bg(STEEL,6));a.body.addView(logView);
             actions=a.vertical();a.body.addView(actions);
         }else{
-            battleTitle.setText("MOBILE BATTLE / "+title);logView.setText(log);field.style=0;field.invalidate();
+            battleTitle.setText(modeTitle()+" / "+title);logView.setText(log);field.style=0;field.invalidate();
         }
         if(finished){logView.setMaxLines(Integer.MAX_VALUE);logView.setEllipsize(null);actions.removeAllViews();a.button(actions,"ランダム部隊と再戦",this::start);a.button(actions,"編成に戻る",this::formation);a.button(actions,"ホーム",a::home);return;}
         controls();
@@ -315,7 +339,7 @@ final class MobileBattle {
     void end(boolean win,boolean draw){
         if(finished)return;finished=true;won=win;busy=false;a.battleAudio.stopBattle();a.battleAudio.play(win?BattleAudio.WIN:BattleAudio.LOSE);
         if(win){int n=0;ArrayList<Card> participants=new ArrayList<>();HashMap<Card,Integer> oldLevels=new HashMap<>();for(Unit u:allies)if(u!=null){n++;participants.add(u.mech);oldLevels.put(u.mech,a.gacha.level(u.mech));if(u.pilot!=null){participants.add(u.pilot);oldLevels.put(u.pilot,a.gacha.level(u.pilot));}}
-            int reward=200*n,xp=75;if(a.gacha.mobileReward(participants,reward,xp)){for(Card c:participants)c.wins++;if(!a.save())for(Card c:participants)c.wins--;log+="\nVICTORY！ "+reward+" P / 参加カード各 "+xp+" XP";for(Card c:participants){int old=oldLevels.get(c),lv=a.gacha.level(c);if(lv>old)log+="\n"+c.name+" Lv."+lv+" UP！";if(MobileRules.type(c)==MobileRules.MECH){ArrayList<String> learned=GrowthRules.learned(c,lv);for(int i=old/5;i<learned.size();i++)log+="\n必殺技習得："+learned.get(i);}}}else log+="\n勝利しましたが報酬保存に失敗しました。";
+            int reward=200*n,xp=75;if(a.gacha.mobileReward(participants,reward,xp)){for(Card c:participants)c.wins++;if(!a.save())for(Card c:participants)c.wins--;log+="\nVICTORY！ "+reward+" P / 参加カード各 "+xp+" XP";for(Card c:participants){int old=oldLevels.get(c),lv=a.gacha.level(c);if(lv>old)log+="\n"+c.name+" Lv."+lv+" UP！";if(cardOnly()||MobileRules.type(c)==MobileRules.MECH){ArrayList<String> learned=GrowthRules.learned(c,lv);for(int i=old/5;i<learned.size();i++)log+="\n必殺技習得："+learned.get(i);}}}else log+="\n勝利しましたが報酬保存に失敗しました。";
         }else log+=draw?"\n100ターン / 引き分け":"\nDEFEAT… 部隊全滅";
         battle();
     }
@@ -327,8 +351,9 @@ final class MobileBattle {
     }
     boolean back(){
         if(stage==0)return false;
-        if(stage==1){a.home();return true;}
-        if(stage==2){menu();return true;}
+        if(stage==5){a.home();return true;}
+        if(stage==1){if(cardOnly())cardBattleMenu();else a.home();return true;}
+        if(stage==2){scopeMenu();return true;}
         if(stage==4){formation();return true;}
         if(busy){if(gauge!=null&&gauge.running){gauge.running=false;gauge=null;busy=false;controls();}else a.toast("戦闘演出中です");return true;}
         if(finished){formation();return true;}
