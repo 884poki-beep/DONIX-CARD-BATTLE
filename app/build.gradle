@@ -21,7 +21,7 @@ if (hasBrandArt) {
 android {
     namespace 'com.donix.cardbattle'
     compileSdk 35
-    defaultConfig { applicationId 'com.donix.cardbattle'; minSdk 23; targetSdk 34; versionCode 42; versionName '0.6.3'; manifestPlaceholders = [donixLauncherIcon: hasBrandArt ? '@drawable/donix_art_launcher' : '@drawable/card_icon'] }
+    defaultConfig { applicationId 'com.donix.cardbattle'; minSdk 23; targetSdk 34; versionCode 43; versionName '0.6.4'; manifestPlaceholders = [donixLauncherIcon: hasBrandArt ? '@drawable/donix_art_launcher' : '@drawable/card_icon'] }
     if (hasBrandArt) sourceSets.main.res.srcDir(brandRes)
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
