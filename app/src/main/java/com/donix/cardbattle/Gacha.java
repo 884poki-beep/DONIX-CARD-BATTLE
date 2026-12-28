@@ -83,12 +83,20 @@ final class Gacha {
         if(clearedFloor>0){set(data,"towerBest",Math.max(towerBest(),clearedFloor));set(data,"towerFloor",Math.min(101,Math.max(towerFloor(),clearedFloor+1)));}
         if(save())return true;set(data,"points",oldPoints);restoreKey(growth(),c.id,oldGrowth);restoreKey(data,"towerFloor",oldFloor);restoreKey(data,"towerBest",oldBest);return false;
     }
-    JSONArray mobileFormation(String scope){
-        JSONArray stored=scope==null?data.optJSONArray("mobileAllFormation"):album(scope).optJSONArray("mobileFormation");
+    private String formationKey(String scope,int mode){
+        if(mode==1)return scope==null?"soloAllFormation":"soloFormation";
+        if(mode==5)return scope==null?"squadAllFormation":"squadFormation";
+        return scope==null?"mobileAllFormation":"mobileFormation";
+    }
+    JSONArray mobileFormation(String scope){return mobileFormation(scope,0);}
+    JSONArray mobileFormation(String scope,int mode){
+        JSONObject target=scope==null?data:album(scope);
+        JSONArray stored=target.optJSONArray(formationKey(scope,mode));
         return stored==null?new JSONArray():stored;
     }
-    boolean saveMobileFormation(String scope,JSONArray formation){
-        JSONObject target=scope==null?data:album(scope);String key=scope==null?"mobileAllFormation":"mobileFormation";
+    boolean saveMobileFormation(String scope,JSONArray formation){return saveMobileFormation(scope,0,formation);}
+    boolean saveMobileFormation(String scope,int mode,JSONArray formation){
+        JSONObject target=scope==null?data:album(scope);String key=formationKey(scope,mode);
         Object previous=target.opt(key);if(previous instanceof JSONArray&&previous.toString().equals(formation.toString()))return true;set(target,key,formation);
         if(save())return true;restoreKey(target,key,previous);return false;
     }
@@ -248,8 +256,8 @@ final class Gacha {
             // Only remove IDs no longer present in the saved collection.
             for(Card c:a.cards)ids.remove(c.id);
             for(String id:ids){owned().remove(id);growth().remove(id);}
-            removeDeletedFromFormation(data,"mobileAllFormation",ids);
-            Iterator<String> keys=albums().keys();while(keys.hasNext()){JSONObject settings=albums().optJSONObject(keys.next());if(settings!=null)removeDeletedFromFormation(settings,"mobileFormation",ids);}
+            for(String key:new String[]{"mobileAllFormation","soloAllFormation","squadAllFormation"})removeDeletedFromFormation(data,key,ids);
+            Iterator<String> keys=albums().keys();while(keys.hasNext()){JSONObject settings=albums().optJSONObject(keys.next());if(settings!=null)for(String key:new String[]{"mobileFormation","soloFormation","squadFormation"})removeDeletedFromFormation(settings,key,ids);}
             for(String id:ids){File f=new File(a.store,id+".jpg");if(f.exists()&&!f.delete()){a.toast("画像ファイルを削除できません");return false;}}
         }
         data.remove("pendingAlbumDelete");
@@ -581,10 +589,10 @@ final class Gacha {
     void merge(byte[] bytes,boolean empty)throws Exception{
         JSONObject incoming=new JSONObject(new String(bytes,"UTF-8"));JSONObject ia=incoming.optJSONObject("albums"),io=incoming.optJSONObject("owned");
         if(ia==null||io==null)throw new IOException("不正なガチャデータ");
-        Iterator<String> keys=ia.keys();while(keys.hasNext()){String n=keys.next();JSONObject v=ia.optJSONObject(n);if(v!=null){if(!albums().has(n))set(albums(),n,v);else if(album(n).optString("albumCover").isEmpty()&&!v.optString("albumCover").isEmpty())set(album(n),"albumCover",v.optString("albumCover"));}}
+        Iterator<String> keys=ia.keys();while(keys.hasNext()){String n=keys.next();JSONObject v=ia.optJSONObject(n);if(v!=null){if(!albums().has(n))set(albums(),n,v);else{JSONObject existing=album(n);if(existing.optString("albumCover").isEmpty()&&!v.optString("albumCover").isEmpty())set(existing,"albumCover",v.optString("albumCover"));for(String key:new String[]{"mobileFormation","soloFormation","squadFormation"})if(existing.optJSONArray(key)==null&&v.optJSONArray(key)!=null)set(existing,key,v.optJSONArray(key));}}}
         for(Card c:a.cards){int n=Math.min(999999,Math.max(0,io.optInt(c.id)));if(n>count(c))set(owned(),c.id,n);}
         JSONObject ig=incoming.optJSONObject("growth");if(ig!=null)for(Card c:a.cards){JSONObject v=ig.optJSONObject(c.id);if(v!=null)set(growth(),c.id,growthValue(Math.max(xp(c),Math.max(0,Math.min(9900,v.optInt("xp")))),Math.max(breaks(c),Math.max(0,Math.min(10,v.optInt("breaks"))))));}
-        if(data.optJSONArray("mobileAllFormation")==null&&incoming.optJSONArray("mobileAllFormation")!=null)set(data,"mobileAllFormation",incoming.optJSONArray("mobileAllFormation"));
+        for(String key:new String[]{"mobileAllFormation","soloAllFormation","squadAllFormation"})if(data.optJSONArray(key)==null&&incoming.optJSONArray(key)!=null)set(data,key,incoming.optJSONArray(key));
         if(empty){set(data,"towerFloor",Math.max(1,Math.min(101,incoming.optInt("towerFloor",1))));set(data,"towerBest",Math.max(0,Math.min(100,incoming.optInt("towerBest"))));set(data,"points",Math.min(999999999,Math.max(0,incoming.optInt("points",10000))));set(data,"seVolume",Math.max(0,Math.min(100,incoming.optInt("seVolume",80))));}
         if(data.optString("machine").isEmpty()&&!incoming.optString("machine").isEmpty())set(data,"machine",incoming.optString("machine"));
         for(String key:new String[]{"appBackground","gachaBackground","machineBlue"})if(data.optString(key).isEmpty()&&!incoming.optString(key).isEmpty())set(data,key,incoming.optString(key));
