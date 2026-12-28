@@ -11,19 +11,53 @@ public class MainActivity extends Activity {
     final int BG=0xff101c26, PANEL=0xff213442, GOLD=0xffd9b671, TEAL=0xff61d4c2, WHITE=0xfff0f4f5, MUTED=0xffa6b9c2;
     final ArrayList<Card> cards=new ArrayList<>(); final ArrayDeque<Uri> pending=new ArrayDeque<>(); final Random random=new Random();
     String importAlbum,editReturnAlbum; private String registeredAlbum; private boolean registeredListActive; private boolean battleCardListActive; private String battleAlbum; private int battlePage; private ScrollView screenScroll; private Runnable editReturnAction; private int editReturnY; private boolean editingExisting; int batchTotal,batchSaved,batchSkipped; boolean batchAuto; Card repairCard; Gacha gacha; BattleGame battleGame; MobileBattle mobileBattle; BattleAudio battleAudio; LinearLayout root, body; File store; TextRecognizer recognizer; Card player,enemy; int php,ehp,turn; boolean finished; int lastStun=-10; String log=""; String filter=""; boolean importing=false, transferring=false; int page=0;
-    @Override public void onCreate(Bundle b){super.onCreate(b);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);store=new File(getFilesDir(),"cards");recoverRestore();store.mkdirs();recognizer=TextRecognition.getClient(new JapaneseTextRecognizerOptions.Builder().build());load();gacha=new Gacha(this);battleGame=new BattleGame(this);battleAudio=new BattleAudio(this);mobileBattle=new MobileBattle(this);home();}
+    private boolean launching=true;
+    private final Handler launchHandler=new Handler(Looper.getMainLooper());
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        final long began=SystemClock.uptimeMillis();
+        DonixTheme.Splash splash=new DonixTheme.Splash(this);setContentView(splash);
+        // Give Android a frame to display the launch logo before reading the existing collection.
+        splash.post(()->launchHandler.postDelayed(()->{
+            if(isFinishing()||isDestroyed())return;
+            store=new File(getFilesDir(),"cards");recoverRestore();store.mkdirs();
+            recognizer=TextRecognition.getClient(new JapaneseTextRecognizerOptions.Builder().build());
+            load();gacha=new Gacha(this);battleGame=new BattleGame(this);battleAudio=new BattleAudio(this);mobileBattle=new MobileBattle(this);
+            launchHandler.postDelayed(()->{if(isFinishing()||isDestroyed())return;launching=false;home();},Math.max(0,850-(SystemClock.uptimeMillis()-began)));
+        },100));
+    }
     @Override protected void onResume(){super.onResume();if(battleAudio!=null)battleAudio.foreground(true);}
     @Override protected void onPause(){if(battleAudio!=null)battleAudio.foreground(false);super.onPause();}
-    @Override protected void onDestroy(){if(mobileBattle!=null)mobileBattle.destroyResources();if(battleAudio!=null)battleAudio.close();if(battleGame!=null)battleGame.cancel();if(recognizer!=null)recognizer.close();if(gacha!=null)gacha.releaseSound();super.onDestroy();}
+    @Override protected void onDestroy(){launchHandler.removeCallbacksAndMessages(null);if(mobileBattle!=null)mobileBattle.destroyResources();if(battleAudio!=null)battleAudio.close();if(battleGame!=null)battleGame.cancel();if(recognizer!=null)recognizer.close();if(gacha!=null)gacha.releaseSound();super.onDestroy();}
     int dp(float x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
     LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     GradientDrawable bg(int color,int radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;}
     TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(dp(4),dp(4),dp(4),dp(4));return t;}
     void label(LinearLayout l,String s,int size,int color){l.addView(text(s,size,color));}
-    Button button(LinearLayout l,String s,Runnable action){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(WHITE);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL));b.setOnClickListener(v->action.run());l.addView(b,new LinearLayout.LayoutParams(-1,dp(52)));return b;}
+    Button button(LinearLayout l,String s,Runnable action){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(WHITE);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL));b.setSingleLine(false);b.setMaxLines(Integer.MAX_VALUE);b.setHorizontallyScrolling(false);b.setMinimumHeight(dp(52));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setOnClickListener(v->action.run());l.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;}
     void screen(String title){screen(title,true);}
     void screen(String title,boolean background){battleCardListActive=false;registeredListActive=false;editingExisting=false;root=vertical();root.setBackgroundColor(BG);if(background&&gacha!=null)gacha.applyBackground(root,false);root.setPadding(dp(12),dp(8),dp(12),dp(8));setContentView(root);TextView h=text("DONIX  /  CARD BATTLE",20,GOLD);h.setTypeface(null,1);root.addView(h);label(root,title,17,TEAL);ScrollView sc=new ScrollView(this);screenScroll=sc;root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));body=vertical();sc.addView(body);}
-    void home(){if(mobileBattle!=null)mobileBattle.cancel();if(battleGame!=null)battleGame.cancel();editReturnAction=null;editReturnAlbum=null;transferring=false;gacha.leaveBook();gacha.clearShortcut();screen("COLLECTION  •  "+cards.size()+" 枚登録");label(body,"所持ポイント "+gacha.points()+" P",16,GOLD);button(body,"ガチャを回す",()->gacha.list(true));button(body,"アルバム",()->gacha.list(false));button(body,"所持カード",()->gacha.ownedScreen());button(body,"⚔ CPU対戦",()->battleGame.selectCpu());button(body,"DONIX MOBILE BATTLE（機体＋パイロット）",()->mobileBattle.menu());button(body,"DONIX CARD BATTLE（パイロットなし 5対5・1対1）",()->mobileBattle.cardBattleMenu());button(body,"バトルタワー（100階）",()->battleGame.towerMenu());button(body,"カード育成・限界突破",()->battleGame.selectTraining());button(body,"バックアップ / 復元",this::backupMenu);button(body,"リセット設定",()->gacha.resetMenu());button(body,"背景画像設定",()->gacha.backgroundSettings());button(body,"ガチャ効果音設定",()->gacha.soundSettings());button(body,"バトル共通 BGM・効果音設定",()->battleAudio.settings());button(body,"登録カード検索・編集",this::registeredAlbumPicker);if(cards.isEmpty())label(body,"アルバムを作成し、カードをまとめて登録してください。",16,MUTED);}
+    void home(){
+        if(mobileBattle!=null)mobileBattle.cancel();if(battleGame!=null)battleGame.cancel();editReturnAction=null;editReturnAlbum=null;transferring=false;gacha.leaveBook();gacha.clearShortcut();
+        screen("COLLECTION  •  "+cards.size()+" 枚登録");root.removeViewAt(0);root.removeViewAt(0);
+        root.setPadding(dp(8),dp(4),dp(8),dp(8));root.addView(new DonixTheme.Header(this),0,new LinearLayout.LayoutParams(-1,dp(96)));
+        body.setPadding(dp(3),dp(5),dp(3),dp(6));
+        DonixTheme.menu(this,body,DonixTheme.GACHA,"ガチャを回す",null,()->gacha.list(true));
+        DonixTheme.menu(this,body,DonixTheme.BOOK,"アルバム",null,()->gacha.list(false));
+        DonixTheme.menu(this,body,DonixTheme.CARDS,"所持カード",null,()->gacha.ownedScreen());
+        DonixTheme.menu(this,body,DonixTheme.SWORD,"CPU対戦",null,()->battleGame.selectCpu());
+        DonixTheme.menu(this,body,DonixTheme.MECH,"DONIX MOBILE BATTLE","機体＋パイロット",()->mobileBattle.menu());
+        DonixTheme.menu(this,body,DonixTheme.VS,"DONIX CARD BATTLE","パイロットなし 5対5・1対1",()->mobileBattle.cardBattleMenu());
+        DonixTheme.menu(this,body,DonixTheme.TOWER,"バトルタワー（100階）",null,()->battleGame.towerMenu());
+        DonixTheme.menu(this,body,DonixTheme.GROW,"カード育成・限界突破",null,()->battleGame.selectTraining());
+        DonixTheme.menu(this,body,DonixTheme.BACKUP,"バックアップ / 復元",null,this::backupMenu);
+        DonixTheme.menu(this,body,DonixTheme.RESET,"リセット設定",null,()->gacha.resetMenu());
+        DonixTheme.menu(this,body,DonixTheme.IMAGE,"背景画像設定",null,()->gacha.backgroundSettings());
+        DonixTheme.menu(this,body,DonixTheme.SOUND,"ガチャ効果音設定",null,()->gacha.soundSettings());
+        DonixTheme.menu(this,body,DonixTheme.MUSIC,"バトル共通 BGM・効果音設定",null,()->battleAudio.settings());
+        DonixTheme.menu(this,body,DonixTheme.SEARCH,"登録カード検索・編集",null,this::registeredAlbumPicker);
+        if(cards.isEmpty())label(body,"アルバムを作成してカードを登録してください。",16,MUTED);
+    }
     void registeredAlbumPicker(){registeredAlbum=null;filter="";page=0;gacha.registeredAlbumPicker();}
     void openRegisteredAlbum(String album){registeredAlbum=album;filter="";page=0;registeredCards();}
     void registeredCards(){if(registeredAlbum==null){registeredAlbumPicker();return;}gacha.leaveBook();screen("登録カード検索・編集 / "+registeredAlbum);registeredListActive=true;int total=0;for(Card c:cards)if(registeredAlbum.equals(c.series))total++;label(body,"登録 "+total+" 枚"+(filter.isEmpty()?"":" / 検索："+filter),15,GOLD);button(body,"このアルバム内を名前で検索",()->{EditText e=new EditText(this);e.setText(filter);new AlertDialog.Builder(this).setTitle(registeredAlbum+" 内を検索").setView(e).setPositiveButton("検索",(d,w)->{filter=e.getText().toString().trim();page=0;registeredCards();}).setNegativeButton("解除",(d,w)->{filter="";page=0;registeredCards();}).show();});button(body,"カード分類を連続修正",()->{int y=scrollPosition();mobileBattle.classifyAlbum(registeredAlbum,()->{registeredCards();restoreScroll(y);});});button(body,"アルバム選択へ戻る",this::registeredAlbumPicker);
@@ -191,5 +225,5 @@ public class MainActivity extends Activity {
     }
     void clean(File dir){File[] files=dir.listFiles();if(files!=null)for(File f:files)f.delete();dir.delete();}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
-    @Override public void onBackPressed(){if(transferring){toast("処理中です");return;}if(importing){toast("保存またはスキップを選択してください");return;}if(editingExisting){afterCardEdit();return;}if(mobileBattle!=null&&mobileBattle.back())return;if(battleGame!=null&&battleGame.active){battleGame.back();return;}if(battleCardListActive){choose(false);return;}if(registeredListActive){registeredAlbumPicker();return;}if(gacha!=null&&gacha.backBook())return;home();}
+    @Override public void onBackPressed(){if(launching){finish();return;}if(transferring){toast("処理中です");return;}if(importing){toast("保存またはスキップを選択してください");return;}if(editingExisting){afterCardEdit();return;}if(mobileBattle!=null&&mobileBattle.back())return;if(battleGame!=null&&battleGame.active){battleGame.back();return;}if(battleCardListActive){choose(false);return;}if(registeredListActive){registeredAlbumPicker();return;}if(gacha!=null&&gacha.backBook())return;home();}
 }
