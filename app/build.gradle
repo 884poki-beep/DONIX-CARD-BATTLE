@@ -1,8 +1,28 @@
 plugins { id 'com.android.application' }
+
+// Optional original brand artwork: placing the supplied PNGs in assets automatically
+// selects them for the launcher, while builds without them keep the native vector icon.
+def iconArt = file('src/main/assets/donix_icon.png')
+def adaptiveArt = file('src/main/assets/donix_icon_adaptive.png')
+def hasBrandArt = iconArt.isFile() && adaptiveArt.isFile()
+def brandRes = file("${buildDir}/generated/donixBrand/res")
+if (hasBrandArt) {
+    def images = new File(brandRes, 'drawable-nodpi')
+    images.mkdirs()
+    new File(images, 'donix_art_icon.png').bytes = iconArt.bytes
+    new File(images, 'donix_art_foreground.png').bytes = adaptiveArt.bytes
+    def normal = new File(brandRes, 'drawable')
+    normal.mkdirs()
+    new File(normal, 'donix_art_launcher.xml').text = '<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/donix_art_icon" android:gravity="fill"/>'
+    def modern = new File(brandRes, 'drawable-v26')
+    modern.mkdirs()
+    new File(modern, 'donix_art_launcher.xml').text = '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@android:color/black"/><foreground android:drawable="@drawable/donix_art_foreground"/></adaptive-icon>'
+}
 android {
     namespace 'com.donix.cardbattle'
     compileSdk 35
-    defaultConfig { applicationId 'com.donix.cardbattle'; minSdk 23; targetSdk 34; versionCode 39; versionName '0.6.0' }
+    defaultConfig { applicationId 'com.donix.cardbattle'; minSdk 23; targetSdk 34; versionCode 40; versionName '0.6.1'; manifestPlaceholders = [donixLauncherIcon: hasBrandArt ? '@drawable/donix_art_launcher' : '@drawable/card_icon'] }
+    if (hasBrandArt) sourceSets.main.res.srcDir(brandRes)
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'com.google.mlkit:text-recognition-japanese:16.0.1' }
