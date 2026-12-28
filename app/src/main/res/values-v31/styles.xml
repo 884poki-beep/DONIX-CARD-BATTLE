@@ -1,0 +1,7 @@
+<resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+ <item name="android:fontFamily">sans</item><item name="android:windowLightStatusBar">false</item>
+ <item name="android:statusBarColor">#041323</item><item name="android:navigationBarColor">#041323</item>
+ <item name="android:windowBackground">#041323</item><item name="android:colorAccent">#61D4C2</item>
+ <item name="android:windowSplashScreenBackground">#041323</item>
+ <item name="android:windowSplashScreenAnimatedIcon">@drawable/donix_adaptive_foreground</item>
+ </style></resources>
